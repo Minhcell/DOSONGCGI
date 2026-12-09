@@ -245,7 +245,7 @@ public class MeasureService extends Service {
                 if (beep && tone != null) tone.startTone(ToneGenerator.TONE_PROP_ACK, 300);
                 alert("ĐANG TRONG VÙNG ĐO", "Trùng " + Live.matchedTarget + " • " + Live.netLabel + " " + hit.signalText());
                 lastPulse = now;
-            } else if (vibrateContinuous && now - lastPulse >= 2000) {
+            } else if (vibrateContinuous && now - lastPulse >= 10000) {
                 vibrate(new long[]{0, 250}, false);
                 lastPulse = now;
             }
