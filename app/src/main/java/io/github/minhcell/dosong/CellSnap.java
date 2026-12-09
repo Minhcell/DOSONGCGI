@@ -108,27 +108,32 @@ public class CellSnap {
         return b.toString();
     }
 
-    /** 0 = tốt, 1 = khá, 2 = yếu, 3 = rất yếu, -1 = không rõ. */
+    /**
+     * Mức tín hiệu: 0 = mạnh, 1 = trung bình, 2 = yếu, -1 = không rõ.
+     * Ngưỡng theo phân loại vùng phủ đo kiểm:
+     *   4G/5G RSRP: mạnh >= -95, trung bình -105..-96, yếu < -105 dBm
+     *   3G RSCP   : mạnh >= -85, trung bình -95..-86,  yếu < -95 dBm
+     *   2G RxLev  : mạnh >= -81, trung bình -91..-82,  yếu < -91 dBm
+     */
     public static int level(String tech, int dbm) {
         if (dbm == Integer.MIN_VALUE || dbm == 0) return -1;
-        if ("LTE".equals(tech) || "NR".equals(tech)) {
-            if (dbm >= -85) return 0;
-            if (dbm >= -100) return 1;
-            if (dbm >= -110) return 2;
-            return 3;
-        }
-        if (dbm >= -75) return 0;
-        if (dbm >= -85) return 1;
-        if (dbm >= -95) return 2;
-        return 3;
+        int strong, mid;
+        if ("LTE".equals(tech) || "NR".equals(tech)) { strong = -95; mid = -105; }
+        else if ("WCDMA".equals(tech)) { strong = -85; mid = -95; }
+        else { strong = -81; mid = -91; }
+        if (dbm >= strong) return 0;
+        if (dbm >= mid) return 1;
+        return 2;
     }
 
+    public static final String[] LEVEL_NAMES = {"Mạnh", "Trung bình", "Yếu"};
+
+    /** Mạnh = xanh, Trung bình = đỏ, Yếu = vàng. */
     public static int levelColor(int lv) {
         switch (lv) {
             case 0: return 0xFF16A34A;
-            case 1: return 0xFFA3C614;
-            case 2: return 0xFFF59E0B;
-            case 3: return 0xFFDC2626;
+            case 1: return 0xFFDC2626;
+            case 2: return 0xFFEAB308;
             default: return 0xFF6B7280;
         }
     }

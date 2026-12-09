@@ -239,18 +239,18 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         lpMe.setMargins(px(6), px(6), px(6), px(6));
         fr.addView(me, lpMe);
         TextView legend = new TextView(this);
-        legend.setText(" ■ Tốt  ■ Khá  ■ Yếu  ■ Rất yếu  ━ Ngoài vùng  ● Vào  ● Ra ");
+        legend.setText(" ■ Mạnh  ■ Trung bình  ■ Yếu  ━ Ngoài vùng  ● Vào  ● Ra ");
         legend.setTextSize(10);
         legend.setBackgroundColor(0xCCFFFFFF);
         android.text.SpannableString ss = new android.text.SpannableString(legend.getText());
-        int[] cols = {CellSnap.levelColor(0), CellSnap.levelColor(1), CellSnap.levelColor(2), CellSnap.levelColor(3), 0xFF2563EB, 0xFFDC2626};
+        int[] cols = {CellSnap.levelColor(0), CellSnap.levelColor(1), CellSnap.levelColor(2), 0xFF9CA3AF, 0xFF2563EB, 0xFFDC2626};
         String s = legend.getText().toString();
-        int from = 0;
-        for (int c : cols) {
-            int idx = s.indexOf(c == 0xFF2563EB || c == 0xFFDC2626 ? '●' : '■', from);
-            if (idx < 0) break;
-            ss.setSpan(new android.text.style.ForegroundColorSpan(c), idx, idx + 1, 0);
-            from = idx + 1;
+        int ci = 0;
+        for (int idx = 0; idx < s.length() && ci < cols.length; idx++) {
+            char ch = s.charAt(idx);
+            if (ch == '■' || ch == '━' || ch == '●') {
+                ss.setSpan(new android.text.style.ForegroundColorSpan(cols[ci++]), idx, idx + 1, 0);
+            }
         }
         legend.setText(ss);
         FrameLayout.LayoutParams lpL = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
@@ -369,8 +369,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         String sig = tmp.signalText();
         b.append(sig.isEmpty() ? "Sóng: không đọc được" : sig.replace("  ", "\n")).append('\n');
         int lv = CellSnap.level(p.tech, p.dbm);
-        String[] lvName = {"Tốt", "Khá", "Yếu", "Rất yếu"};
-        if (lv >= 0) b.append("Mức sóng: ").append(lvName[lv]).append('\n');
+        if (lv >= 0) b.append("Mức sóng: ").append(CellSnap.LEVEL_NAMES[lv]).append('\n');
         b.append('\n').append(String.format(Locale.US, "Vị trí: %.6f, %.6f", p.lat, p.lon));
         if (p.acc > 0) b.append("\nSai số GPS: ±").append(Math.round(p.acc)).append(" m");
         b.append("\nTốc độ: ").append(Math.round(p.speed * 3.6f)).append(" km/h");
@@ -445,7 +444,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                         + "• 12345-678901 : LAC/TAC-CI (theo nhà mạng đã chọn)\n"
                         + "• 678901 : chỉ CI/ECI\n\n"
                         + "2. Bấm BẮT ĐẦU ĐO. App đọc cell đang phục vụ mỗi giây.\n\n"
-                        + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO, đường đi tô màu theo mức sóng.\n\n"
+                        + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO. Màu theo tín hiệu: XANH = mạnh, ĐỎ = trung bình, VÀNG = yếu (4G RSRP: mạnh ≥ -95, trung bình -96 đến -105, yếu < -105 dBm; 3G RSCP: ≥ -85 / -86 đến -95 / < -95; 2G: ≥ -81 / -82 đến -91 / < -91).\n\n"
                         + "4. Khi ra khỏi vùng (không trùng liên tục " + Math.max(1, sp.getInt("exitDelay", 3)) + " giây): máy rung kiểu khác, báo CGI không còn trùng khoảng 3 giây rồi tự tắt. Đường đi ngoài vùng tô xám. Quay lại vùng thì báo và đo tiếp như ban đầu.\n\n"
                         + "App ghi liên tục cho đến khi bấm DỪNG.\n\n"
                         + "Có thể tắt màn hình, app vẫn đo (thông báo ở thanh trạng thái). Nên bật GPS và cho app 'Không hạn chế pin'.\n"
@@ -593,12 +592,17 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         long now = System.currentTimeMillis();
+        tvStatus.setTextColor(Color.WHITE);
         if (!run) {
             tvStatus.setText("CHƯA ĐO");
             tvStatus.setBackground(round(0xFF6B7280, 0));
         } else if (MeasureService.Live.inZone) {
-            tvStatus.setText("ĐANG TRONG VÙNG ĐO\nTrùng " + MeasureService.Live.matchedTarget);
-            tvStatus.setBackground(round(0xFF16A34A, 0));
+            CellSnap mc = MeasureService.Live.matchedCell;
+            int lv = mc == null ? -1 : CellSnap.level(mc.tech, mc.dbm);
+            String lvTxt = lv >= 0 ? "Sóng " + CellSnap.LEVEL_NAMES[lv].toUpperCase(Locale.ROOT) + " (" + mc.dbm + " dBm)" : "Sóng: chưa đọc được";
+            tvStatus.setText("ĐANG TRONG VÙNG ĐO • " + lvTxt + "\nTrùng " + MeasureService.Live.matchedTarget);
+            tvStatus.setBackground(round(lv >= 0 ? CellSnap.levelColor(lv) : 0xFF16A34A, 0));
+            if (lv == 2) tvStatus.setTextColor(0xFF111827); // nền vàng: chữ đen cho dễ đọc
         } else if (MeasureService.Live.lastExitTime > 0 && now - MeasureService.Live.lastExitTime < 3000) {
             tvStatus.setText("RA KHỎI VÙNG ĐO\n" + MeasureService.Live.lastExit);
             tvStatus.setBackground(round(0xFFDC2626, 0));
