@@ -125,7 +125,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         r1.setOrientation(LinearLayout.HORIZONTAL);
         r1.setGravity(Gravity.CENTER_VERTICAL);
         etCgi = new EditText(this);
-        etCgi.setHint("CGI, mỗi dòng 1 CGI (VD 452-04-12345-678901)");
+        etCgi.setHint("CGI, mỗi dòng 1 CGI (VD 01-65002-564365)");
         etCgi.setTextSize(14);
         etCgi.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         etCgi.setMaxLines(3);
@@ -323,6 +323,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                 .setMessage("1. Nhập CGI cần đo, mỗi dòng 1 CGI. Dấu ngăn cách tùy ý (-  .  /  khoảng trắng).\n\n"
                         + "• 452-04-12345-678901 : MCC-MNC-LAC/TAC-CI (3G nhập CI đầy đủ hoặc CI 16 bit; 4G nhập ECI để trùng đúng 1 cell, hoặc eNB ID để trùng mọi cell của trạm)\n"
                         + "• 452-04-12345-2652-21 : MCC-MNC-TAC-eNB-cell (4G)\n"
+                        + "• Bỏ 452, nhập mã mạng trước: 01-564365 (mạng-cell), 01-65002-564365 (mạng-LAC-cell), 01-65002-564365-31 (mạng-TAC-eNB-cell)\n"
                         + "• 12345-678901 : LAC/TAC-CI, mọi nhà mạng\n"
                         + "• 678901 : chỉ CI/ECI\n\n"
                         + "2. Bấm BẮT ĐẦU ĐO. App đọc cell đang phục vụ mỗi giây.\n\n"
