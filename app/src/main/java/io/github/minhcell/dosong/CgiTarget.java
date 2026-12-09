@@ -29,8 +29,6 @@ public class CgiTarget {
         Matcher m = NUM.matcher(t);
         while (m.find()) n.add(m.group());
         if (n.isEmpty()) return null;
-        // bỏ 452: số đầu 1-2 chữ số là mã mạng (01, 02, 04, 05, 07...) → tự thêm MCC 452
-        if (n.size() >= 2 && n.size() <= 4 && n.get(0).length() <= 2) n.add(0, "452");
         CgiTarget c = new CgiTarget();
         c.raw = t;
         try {
@@ -80,6 +78,13 @@ public class CgiTarget {
             CgiTarget c = parse(line);
             if (c != null) out.add(c);
         }
+        return out;
+    }
+
+    /** Đọc danh sách CGI, gán nhà mạng đã chọn (mnc < 0 = mọi nhà mạng) cho dòng chưa có mã mạng. */
+    public static List<CgiTarget> parseAll(String text, int mnc) {
+        List<CgiTarget> out = parseAll(text);
+        if (mnc >= 0) for (CgiTarget c : out) if (c.mnc < 0) { c.mcc = 452; c.mnc = mnc; }
         return out;
     }
 

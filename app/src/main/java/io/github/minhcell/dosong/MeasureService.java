@@ -113,7 +113,7 @@ public class MeasureService extends Service {
             return START_NOT_STICKY;
         }
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        targets = CgiTarget.parseAll(sp.getString("cgi", ""));
+        targets = CgiTarget.parseAll(sp.getString("cgi", ""), sp.getInt("mnc", 4));
         vibrateContinuous = sp.getBoolean("vibCont", true);
         beep = sp.getBoolean("beep", true);
         exitDelay = Math.max(1, sp.getInt("exitDelay", 3));

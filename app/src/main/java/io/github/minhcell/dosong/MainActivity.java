@@ -22,7 +22,10 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.Spinner;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -51,6 +54,9 @@ public class MainActivity extends Activity implements MeasureService.Listener {
 
     private SharedPreferences sp;
     private EditText etCgi;
+    private Spinner spNet;
+    private static final String[] NET_NAMES = {"Viettel", "MobiFone", "VinaPhone", "Vietnamobile", "Gmobile", "Mọi nhà mạng"};
+    private static final int[] NET_MNC = {4, 1, 2, 5, 7, -1};
     private Button btnStart;
     private TextView tvStatus, tvInfo;
     private CheckBox cbVib, cbBeep;
@@ -118,14 +124,35 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         title.setTextColor(0xFF0F3D5E);
         title.setTextSize(16);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        LinearLayout r0 = new LinearLayout(this);
+        r0.setOrientation(LinearLayout.HORIZONTAL);
+        r0.setGravity(Gravity.CENTER_VERTICAL);
+        r0.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView lbNet = new TextView(this);
+        lbNet.setText("Nhà mạng ");
+        lbNet.setTextSize(13);
+        lbNet.setTextColor(0xFF243141);
+        r0.addView(lbNet);
+        spNet = new Spinner(this);
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, NET_NAMES);
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spNet.setAdapter(ad);
+        spNet.setBackground(round(0xFFE6E9EC, 0xFFCDD4DA));
+        int savedMnc = sp.getInt("mnc", 4);
+        for (int i = 0; i < NET_MNC.length; i++) if (NET_MNC[i] == savedMnc) spNet.setSelection(i);
+        spNet.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { sp.edit().putInt("mnc", NET_MNC[pos]).apply(); }
+            @Override public void onNothingSelected(AdapterView<?> p) { }
+        });
+        r0.addView(spNet, new LinearLayout.LayoutParams(-2, px(36)));
+        root.addView(r0, new LinearLayout.LayoutParams(-1, -2));
 
         // dòng nhập CGI + nút bắt đầu
         LinearLayout r1 = new LinearLayout(this);
         r1.setOrientation(LinearLayout.HORIZONTAL);
         r1.setGravity(Gravity.CENTER_VERTICAL);
         etCgi = new EditText(this);
-        etCgi.setHint("CGI, mỗi dòng 1 CGI (VD 01-65002-564365)");
+        etCgi.setHint("LAC-Cell, mỗi dòng 1 cell (VD 65002-564365)");
         etCgi.setTextSize(14);
         etCgi.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         etCgi.setMaxLines(3);
@@ -320,11 +347,11 @@ public class MainActivity extends Activity implements MeasureService.Listener {
 
     private void showHelp() {
         new AlertDialog.Builder(this).setTitle("Cách dùng")
-                .setMessage("1. Nhập CGI cần đo, mỗi dòng 1 CGI. Dấu ngăn cách tùy ý (-  .  /  khoảng trắng).\n\n"
+                .setMessage("1. Chọn nhà mạng, rồi nhập LAC-Cell cần đo, mỗi dòng 1 cell. VD 65002-564365 (Cell là eNB ID hoặc ECI đều được). Dấu ngăn cách tùy ý (-  .  /  khoảng trắng).\n\nCác dạng khác vẫn nhận:\n"
                         + "• 452-04-12345-678901 : MCC-MNC-LAC/TAC-CI (3G nhập CI đầy đủ hoặc CI 16 bit; 4G nhập ECI để trùng đúng 1 cell, hoặc eNB ID để trùng mọi cell của trạm)\n"
                         + "• 452-04-12345-2652-21 : MCC-MNC-TAC-eNB-cell (4G)\n"
-                        + "• Bỏ 452, nhập mã mạng trước: 01-564365 (mạng-cell), 01-65002-564365 (mạng-LAC-cell), 01-65002-564365-31 (mạng-TAC-eNB-cell)\n"
-                        + "• 12345-678901 : LAC/TAC-CI, mọi nhà mạng\n"
+                        + "• 65002-564365-31 : TAC-eNB-cell (4G)\n"
+                        + "• 12345-678901 : LAC/TAC-CI (theo nhà mạng đã chọn)\n"
                         + "• 678901 : chỉ CI/ECI\n\n"
                         + "2. Bấm BẮT ĐẦU ĐO. App đọc cell đang phục vụ mỗi giây.\n\n"
                         + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO và bắt đầu ghi đường đi (màu theo mức sóng).\n\n"
@@ -343,7 +370,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
             return;
         }
         String text = etCgi.getText().toString();
-        List<CgiTarget> t = CgiTarget.parseAll(text);
+        List<CgiTarget> t = CgiTarget.parseAll(text, sp.getInt("mnc", 4));
         if (t.isEmpty()) {
             Toast.makeText(this, "Nhập ít nhất 1 CGI hợp lệ", Toast.LENGTH_LONG).show();
             return;
@@ -469,6 +496,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         btnStart.setText(run ? "DỪNG" : "BẮT ĐẦU ĐO");
         btnStart.setBackground(round(run ? 0xFFDC2626 : 0xFF0F3D5E, 0));
         etCgi.setEnabled(!run);
+        spNet.setEnabled(!run);
         if (run) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
