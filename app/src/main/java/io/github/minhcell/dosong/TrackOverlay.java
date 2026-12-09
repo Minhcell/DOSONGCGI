@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Point;
 import android.location.Location;
+import android.view.MotionEvent;
 
 import org.osmdroid.util.GeoPoint;
 import org.osmdroid.util.TileSystem;
@@ -23,6 +24,10 @@ public class TrackOverlay extends Overlay {
     private final Point a = new Point(), b = new Point();
     private final float dp;
 
+    public interface TapListener { void onTapPoint(TrackStore.Seg seg, TrackStore.Pt pt); }
+    public TapListener tapListener;
+    public TrackStore.Pt selected;
+
     public TrackOverlay(TrackStore store, float density) {
         this.store = store;
         this.dp = density;
@@ -35,6 +40,30 @@ public class TrackOverlay extends Overlay {
         txt.setColor(0xFF111827);
         txt.setTextSize(11 * dp);
         txt.setFakeBoldText(true);
+    }
+
+    /** Chạm vào bản đồ: chọn điểm đo gần nhất (trong 28dp) và báo cho màn hình. */
+    @Override
+    public boolean onSingleTapConfirmed(MotionEvent e, MapView mv) {
+        if (tapListener == null) return false;
+        Projection pj = mv.getProjection();
+        float best = 28 * dp * 28 * dp;
+        TrackStore.Seg bs = null;
+        TrackStore.Pt bp = null;
+        for (TrackStore.Seg sg : store.segs) {
+            for (TrackStore.Pt p : sg.pts) {
+                pj.toPixels(new GeoPoint(p.lat, p.lon), a);
+                float dx = a.x - e.getX(), dy = a.y - e.getY();
+                float d = dx * dx + dy * dy;
+                // ưu tiên điểm trong vùng khi trùng vị trí
+                if (d < best || (d == best && sg.isZone())) { best = d; bs = sg; bp = p; }
+            }
+        }
+        if (bp == null) return false;
+        selected = bp;
+        mv.invalidate();
+        tapListener.onTapPoint(bs, bp);
+        return true;
     }
 
     @Override
@@ -69,6 +98,12 @@ public class TrackOverlay extends Overlay {
                 c.drawCircle(a.x, a.y, 7 * dp, ring);
                 c.drawText("R" + sg.no, a.x + 9 * dp, a.y - 6 * dp, txt);
             }
+        }
+        if (selected != null) {
+            pj.toPixels(new GeoPoint(selected.lat, selected.lon), a);
+            dot.setColor(0xFF111827);
+            c.drawCircle(a.x, a.y, 8 * dp, dot);
+            c.drawCircle(a.x, a.y, 8 * dp, ring);
         }
         Location l = MeasureService.Live.loc;
         if (l != null) {

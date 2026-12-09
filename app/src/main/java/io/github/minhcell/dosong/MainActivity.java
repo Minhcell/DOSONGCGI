@@ -226,6 +226,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         map.getController().setZoom(6.0);
         map.getController().setCenter(new GeoPoint(16.0, 106.5));
         overlay = new TrackOverlay(TrackStore.get(this), dp);
+        overlay.tapListener = this::showPoint;
         map.getOverlays().add(overlay);
         map.setOnTouchListener((v, e) -> {
             if (e.getAction() == MotionEvent.ACTION_MOVE) follow = false;
@@ -282,8 +283,25 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         switch (k) {
             case 0: showLog(); break;
             case 1:
-            case 2:
                 if (st.pointCount() == 0) { Toast.makeText(this, "Chưa có dữ liệu đường đi", Toast.LENGTH_SHORT).show(); return; }
+                new AlertDialog.Builder(this).setTitle("Xuất KML")
+                        .setItems(new String[]{"Mở bằng Google Earth", "Lưu file KML vào máy"}, (d, w) -> {
+                            if (w == 0) openEarth(); else saveDoc(1);
+                        }).show();
+                break;
+            case 2:
+                saveDoc(2);
+                break;
+            case 3:
+                confirmClear();
+                break;
+        }
+    }
+
+    private void saveDoc(int k) {
+        TrackStore st = TrackStore.get(this);
+        if (st.pointCount() == 0) { Toast.makeText(this, "Chưa có dữ liệu đường đi", Toast.LENGTH_SHORT).show(); return; }
+        {
                 String stamp = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date());
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -291,8 +309,82 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                 else { i.setType("text/csv"); i.putExtra(Intent.EXTRA_TITLE, "DoSong_" + stamp + ".csv"); }
                 try { startActivityForResult(i, k == 1 ? REQ_KML : REQ_CSV); }
                 catch (Exception e) { Toast.makeText(this, "Máy không hỗ trợ lưu file", Toast.LENGTH_SHORT).show(); }
-                break;
-            case 3:
+        }
+    }
+
+    private void openEarth() {
+        try {
+            File dir = new File(getCacheDir(), "kml");
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            File f = new File(dir, "DoSong_" + stamp + ".kml");
+            try (OutputStream os = new java.io.FileOutputStream(f)) {
+                os.write(TrackStore.get(this).toKml().getBytes(StandardCharsets.UTF_8));
+            }
+            Uri u = KmlProvider.uriFor(f);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(u, "application/vnd.google-earth.kml+xml");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setPackage("com.google.earth");
+            try {
+                startActivity(i);
+            } catch (android.content.ActivityNotFoundException e) {
+                i.setPackage(null);
+                try {
+                    startActivity(Intent.createChooser(i, "Mở file KML bằng"));
+                } catch (Exception e2) {
+                    askInstallEarth();
+                }
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Lỗi mở KML: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void askInstallEarth() {
+        new AlertDialog.Builder(this).setTitle("Chưa có Google Earth")
+                .setMessage("Cài Google Earth từ CH Play để xem file KML.")
+                .setPositiveButton("Mở CH Play", (d, w) -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.earth"))); }
+                    catch (Exception e) { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.earth"))); }
+                })
+                .setNegativeButton("Đóng", null).show();
+    }
+
+    private void showPoint(TrackStore.Seg sg, TrackStore.Pt p) {
+        SimpleDateFormat f = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US);
+        StringBuilder b = new StringBuilder();
+        b.append("Thời gian: ").append(f.format(new Date(p.t))).append('\n');
+        b.append(sg.isZone() ? "TRONG VÙNG ĐO (đoạn " + sg.no + ")\nTrùng: " + sg.target : "NGOÀI VÙNG ĐO").append("\n\n");
+        b.append(CellSnap.displayFromCgi(p.tech, p.cgi)).append('\n');
+        if (p.pci >= 0) b.append(pciName(p.tech)).append(": ").append(p.pci).append('\n');
+        if (p.arfcn >= 0) b.append(arfcnName(p.tech)).append(": ").append(p.arfcn).append('\n');
+        CellSnap tmp = new CellSnap();
+        tmp.tech = p.tech == null ? "" : p.tech;
+        tmp.dbm = p.dbm; tmp.q2 = p.q2; tmp.q3 = p.q3;
+        String sig = tmp.signalText();
+        b.append(sig.isEmpty() ? "Sóng: không đọc được" : sig.replace("  ", "\n")).append('\n');
+        int lv = CellSnap.level(p.tech, p.dbm);
+        String[] lvName = {"Tốt", "Khá", "Yếu", "Rất yếu"};
+        if (lv >= 0) b.append("Mức sóng: ").append(lvName[lv]).append('\n');
+        b.append('\n').append(String.format(Locale.US, "Vị trí: %.6f, %.6f", p.lat, p.lon));
+        if (p.acc > 0) b.append("\nSai số GPS: ±").append(Math.round(p.acc)).append(" m");
+        b.append("\nTốc độ: ").append(Math.round(p.speed * 3.6f)).append(" km/h");
+        if (sg.isZone() && !sg.pts.isEmpty() && p == sg.pts.get(sg.pts.size() - 1) && sg.end > 0)
+            b.append("\n\nRa khỏi vùng: ").append(sg.exitCell);
+        new AlertDialog.Builder(this).setTitle("Thông số điểm đo").setMessage(b)
+                .setPositiveButton("Đóng", (d, w) -> { overlay.selected = null; map.invalidate(); })
+                .setOnCancelListener(d -> { overlay.selected = null; map.invalidate(); })
+                .show();
+    }
+
+    private void confirmClear() {
+        TrackStore st = TrackStore.get(this);
+        {
                 new AlertDialog.Builder(this)
                         .setTitle("Xóa vết đo")
                         .setMessage("Xóa toàn bộ đường đi và nhật ký đã ghi? Không khôi phục được.")
@@ -307,7 +399,6 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                             refresh();
                         })
                         .setNegativeButton("Hủy", null).show();
-                break;
         }
     }
 

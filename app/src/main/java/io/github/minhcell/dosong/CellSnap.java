@@ -65,6 +65,19 @@ public class CellSnap {
         return "LAC " + l + " • CI " + ci;
     }
 
+    /** Hiển thị LAC/Cell từ chuỗi CGI đã lưu (452-01-65002-144477471). */
+    public static String displayFromCgi(String tech, String cgi) {
+        if (cgi == null || cgi.isEmpty()) return "Không đọc được cell";
+        String[] a = cgi.split("-");
+        if (a.length < 4) return cgi;
+        CellSnap c = new CellSnap();
+        c.tech = tech == null ? "" : tech;
+        try { c.mnc = Integer.parseInt(a[1]); } catch (Exception ignored) { }
+        try { c.lac = Integer.parseInt(a[2]); } catch (Exception ignored) { }
+        try { c.ci = Long.parseLong(a[3]); } catch (Exception ignored) { }
+        return c.shortText();
+    }
+
     /** Tên mạng + công nghệ + LAC/Cell. */
     public String shortText() {
         String n = netName(mnc);

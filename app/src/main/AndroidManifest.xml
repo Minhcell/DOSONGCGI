@@ -36,6 +36,12 @@
             </intent-filter>
         </activity>
 
+        <provider
+            android:name=".KmlProvider"
+            android:authorities="io.github.minhcell.dosong.kml"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <service
             android:name=".MeasureService"
             android:exported="false"
