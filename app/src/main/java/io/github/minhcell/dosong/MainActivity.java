@@ -238,7 +238,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         lpMe.setMargins(px(6), px(6), px(6), px(6));
         fr.addView(me, lpMe);
         TextView legend = new TextView(this);
-        legend.setText(" ■ Tốt  ■ Khá  ■ Yếu  ■ Rất yếu   ● Vào  ● Ra ");
+        legend.setText(" ■ Tốt  ■ Khá  ■ Yếu  ■ Rất yếu  ━ Ngoài vùng  ● Vào  ● Ra ");
         legend.setTextSize(10);
         legend.setBackgroundColor(0xCCFFFFFF);
         android.text.SpannableString ss = new android.text.SpannableString(legend.getText());
@@ -283,7 +283,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
             case 0: showLog(); break;
             case 1:
             case 2:
-                if (st.pointCount() == 0) { Toast.makeText(this, "Chưa có dữ liệu đường đi trùng CGI", Toast.LENGTH_SHORT).show(); return; }
+                if (st.pointCount() == 0) { Toast.makeText(this, "Chưa có dữ liệu đường đi", Toast.LENGTH_SHORT).show(); return; }
                 String stamp = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date());
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -341,7 +341,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         tv.setTextIsSelectable(true);
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(tv);
-        new AlertDialog.Builder(this).setTitle("Nhật ký vào/ra vùng (" + st.segs.size() + " đoạn, " + st.pointCount() + " điểm)")
+        new AlertDialog.Builder(this).setTitle("Nhật ký vào/ra vùng (" + st.zoneCount() + " đoạn, " + st.pointCount() + " điểm)")
                 .setView(sv).setPositiveButton("Đóng", null).show();
     }
 
@@ -354,8 +354,9 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                         + "• 12345-678901 : LAC/TAC-CI (theo nhà mạng đã chọn)\n"
                         + "• 678901 : chỉ CI/ECI\n\n"
                         + "2. Bấm BẮT ĐẦU ĐO. App đọc cell đang phục vụ mỗi giây.\n\n"
-                        + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO và bắt đầu ghi đường đi (màu theo mức sóng).\n\n"
-                        + "4. Khi ra khỏi vùng (không trùng liên tục " + Math.max(1, sp.getInt("exitDelay", 3)) + " giây): máy rung kiểu khác, báo CGI không còn trùng và cell mới.\n\n"
+                        + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO, đường đi tô màu theo mức sóng.\n\n"
+                        + "4. Khi ra khỏi vùng (không trùng liên tục " + Math.max(1, sp.getInt("exitDelay", 3)) + " giây): máy rung kiểu khác, báo CGI không còn trùng khoảng 3 giây rồi tự tắt. Đường đi ngoài vùng tô xám. Quay lại vùng thì báo và đo tiếp như ban đầu.\n\n"
+                        + "App ghi liên tục cho đến khi bấm DỪNG.\n\n"
                         + "Có thể tắt màn hình, app vẫn đo (thông báo ở thanh trạng thái). Nên bật GPS và cho app 'Không hạn chế pin'.\n"
                         + "Bản đồ cần Internet để tải nền; không có mạng vẫn vẽ đường đi trên nền trống và xuất KML/CSV bình thường.")
                 .setPositiveButton("Đóng", null).show();
@@ -507,7 +508,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         } else if (MeasureService.Live.inZone) {
             tvStatus.setText("ĐANG TRONG VÙNG ĐO\nTrùng CGI " + MeasureService.Live.matchedTarget);
             tvStatus.setBackground(round(0xFF16A34A, 0));
-        } else if (MeasureService.Live.lastExitTime > 0 && now - MeasureService.Live.lastExitTime < 15000) {
+        } else if (MeasureService.Live.lastExitTime > 0 && now - MeasureService.Live.lastExitTime < 3000) {
             tvStatus.setText("RA KHỎI VÙNG ĐO\n" + MeasureService.Live.lastExit);
             tvStatus.setBackground(round(0xFFDC2626, 0));
         } else {
@@ -546,7 +547,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
             b.append('\n');
         } else if (run) b.append("Đang chờ GPS…\n");
         TrackStore st = TrackStore.get(this);
-        b.append("Đã ghi: ").append(st.segs.size()).append(" đoạn, ").append(st.pointCount()).append(" điểm");
+        b.append("Đã ghi: ").append(st.zoneCount()).append(" đoạn trùng, ").append(st.pointCount()).append(" điểm");
         tvInfo.setText(b);
 
         if (follow && l != null && run) centerMe(false);
@@ -561,7 +562,11 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                     .setTitle("⚠ RA KHỎI VÙNG ĐO")
                     .setMessage(MeasureService.Live.lastExit)
                     .setPositiveButton("OK", null).create();
-            if (!isFinishing()) exitDlg.show();
+            if (!isFinishing()) {
+                exitDlg.show();
+                final AlertDialog d = exitDlg;
+                tvStatus.postDelayed(() -> { if (d.isShowing()) d.dismiss(); refresh(); }, 3000);
+            }
         }
     }
 }

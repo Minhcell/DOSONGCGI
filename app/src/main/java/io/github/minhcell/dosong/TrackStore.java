@@ -29,12 +29,14 @@ public class TrackStore {
 
     public static class Seg {
         public int id;
+        public int no;                 // số thứ tự đoạn trùng (0 = đoạn ngoài vùng)
         public String target = "";
         public String cellIn = "";
         public long start, end;
         public String exitCell = "";
         public final List<Pt> pts = new ArrayList<>();
         public boolean open() { return end == 0; }
+        public boolean isZone() { return target != null && !target.isEmpty(); }
     }
 
     public static class Ev {
@@ -54,6 +56,7 @@ public class TrackStore {
     public final List<Seg> segs = new ArrayList<>();
     public final List<Ev> events = new ArrayList<>();
     private int nextId = 1;
+    private int zoneNo = 0;
 
     private TrackStore(Context c) { file = new File(c.getFilesDir(), "track.txt"); }
 
@@ -74,15 +77,21 @@ public class TrackStore {
 
     public Seg startSeg(String target, String cellIn, long t) {
         Seg old = current();
-        if (old != null) endSeg("(dừng đo)", t);
+        if (old != null) endSeg("(chuyển đoạn)", t);
         Seg s = new Seg();
         s.id = nextId++;
-        s.target = target;
+        s.target = target == null ? "" : target;
         s.cellIn = cellIn;
         s.start = t;
+        if (s.isZone()) s.no = ++zoneNo;
         segs.add(s);
-        append("S," + s.id + "," + t + "," + clean(target) + "," + clean(cellIn));
-        events.add(new Ev(t, "VÀO VÙNG: " + target, false));
+        append("S," + s.id + "," + t + "," + clean(s.target) + "," + clean(cellIn));
+        if (s.isZone()) events.add(new Ev(t, "VÀO VÙNG: " + s.target, false));
+        // nối liền với đoạn trước để đường đi không bị đứt
+        if (old != null && !old.pts.isEmpty()) {
+            Pt last = old.pts.get(old.pts.size() - 1);
+            if (t - last.t < 60000) addPt(last);
+        }
         return s;
     }
 
@@ -100,15 +109,22 @@ public class TrackStore {
         s.end = t;
         s.exitCell = exitCell;
         append("E," + s.id + "," + t + "," + clean(exitCell));
-        events.add(new Ev(t, "RA KHỎI VÙNG: " + s.target + " không còn trùng → " + exitCell, true));
+        if (s.isZone()) events.add(new Ev(t, "RA KHỎI VÙNG: " + s.target + " không còn trùng → " + exitCell, true));
     }
 
     public void clear() {
         segs.clear();
         events.clear();
         nextId = 1;
+        zoneNo = 0;
         //noinspection ResultOfMethodCallIgnored
         file.delete();
+    }
+
+    public int zoneCount() {
+        int n = 0;
+        for (Seg s : segs) if (s.isZone()) n++;
+        return n;
     }
 
     public int pointCount() {
@@ -133,7 +149,10 @@ public class TrackStore {
                         cur.cellIn = a[4];
                         segs.add(cur);
                         nextId = Math.max(nextId, cur.id + 1);
-                        events.add(new Ev(cur.start, "VÀO VÙNG: " + cur.target, false));
+                        if (cur.isZone()) {
+                            cur.no = ++zoneNo;
+                            events.add(new Ev(cur.start, "VÀO VÙNG: " + cur.target, false));
+                        }
                     } else if (a[0].equals("P") && a.length >= 14 && cur != null) {
                         Pt p = new Pt();
                         p.t = Long.parseLong(a[2]);
@@ -152,7 +171,7 @@ public class TrackStore {
                     } else if (a[0].equals("E") && a.length >= 4 && cur != null) {
                         cur.end = Long.parseLong(a[2]);
                         cur.exitCell = a[3];
-                        events.add(new Ev(cur.end, "RA KHỎI VÙNG: " + cur.target + " không còn trùng → " + cur.exitCell, true));
+                        if (cur.isZone()) events.add(new Ev(cur.end, "RA KHỎI VÙNG: " + cur.target + " không còn trùng → " + cur.exitCell, true));
                     }
                 } catch (Exception ignored) { }
             }
@@ -175,10 +194,11 @@ public class TrackStore {
 
     public String toCsv() {
         StringBuilder b = new StringBuilder("﻿");
-        b.append("Doan,CGI do,Thoi gian,Vi do,Kinh do,Sai so (m),Toc do (km/h),Cong nghe,CGI phuc vu,PCI/PSC,ARFCN,Song (dBm),RSRQ/EcNo,SINR\n");
+        b.append("Trong vung,Doan,CGI do,Thoi gian,Vi do,Kinh do,Sai so (m),Toc do (km/h),Cong nghe,CGI phuc vu,PCI/PSC,ARFCN,Song (dBm),RSRQ/EcNo,SINR\n");
         for (Seg s : segs) {
             for (Pt p : s.pts) {
-                b.append(s.id).append(',').append(s.target).append(',').append(time(p.t)).append(',')
+                b.append(s.isZone() ? "Co" : "Khong").append(',').append(s.isZone() ? String.valueOf(s.no) : "").append(',')
+                        .append(s.target).append(',').append(time(p.t)).append(',')
                         .append(String.format(Locale.US, "%.6f", p.lat)).append(',')
                         .append(String.format(Locale.US, "%.6f", p.lon)).append(',')
                         .append(Math.round(p.acc)).append(',')
@@ -214,8 +234,20 @@ public class TrackStore {
                     .append("</color><width>5</width></LineStyle><IconStyle><color>").append(c)
                     .append("</color><scale>0.5</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/shaded_dot.png</href></Icon></IconStyle></Style>\n");
         }
+        b.append("<Style id=\"out\"><LineStyle><color>ffafa39c</color><width>3</width></LineStyle></Style>\n");
+        StringBuilder outLines = new StringBuilder();
         for (Seg s : segs) {
-            b.append("<Folder><name>Đoạn ").append(s.id).append(" - ").append(esc(s.target)).append("</name>\n");
+            if (!s.isZone()) {
+                if (s.pts.size() < 2) continue;
+                outLines.append("<Placemark><name>Ngoài vùng</name><styleUrl>#out</styleUrl><LineString><tessellate>1</tessellate><coordinates>");
+                for (Pt p : s.pts) outLines.append(p.lon).append(',').append(p.lat).append(",0 ");
+                outLines.append("</coordinates></LineString></Placemark>\n");
+            }
+        }
+        if (outLines.length() > 0) b.append("<Folder><name>Đường đi ngoài vùng</name>\n").append(outLines).append("</Folder>\n");
+        for (Seg s : segs) {
+            if (!s.isZone()) continue;
+            b.append("<Folder><name>Đoạn ").append(s.no).append(" - ").append(esc(s.target)).append("</name>\n");
             b.append("<description>Vào: ").append(time(s.start));
             if (s.end > 0) b.append(" | Ra: ").append(time(s.end)).append(" | Cell khi ra: ").append(esc(s.exitCell));
             b.append("</description>\n");

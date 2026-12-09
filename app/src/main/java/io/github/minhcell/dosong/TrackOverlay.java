@@ -48,23 +48,26 @@ public class TrackOverlay extends Overlay {
             if (pts.isEmpty()) continue;
             pj.toPixels(new GeoPoint(pts.get(0).lat, pts.get(0).lon), a);
             int sx = a.x, sy = a.y;
+            boolean zone = sg.isZone();
+            line.setStrokeWidth((zone ? 5 : 3) * dp);
             for (int i = 1; i < pts.size(); i++) {
                 TrackStore.Pt p = pts.get(i);
                 pj.toPixels(new GeoPoint(p.lat, p.lon), b);
-                line.setColor(CellSnap.levelColor(CellSnap.level(p.tech, p.dbm)));
+                line.setColor(zone ? CellSnap.levelColor(CellSnap.level(p.tech, p.dbm)) : 0xFF9CA3AF);
                 c.drawLine(a.x, a.y, b.x, b.y, line);
                 a.set(b.x, b.y);
             }
+            if (!zone) continue;
             // điểm vào vùng: xanh; điểm ra vùng: đỏ
             dot.setColor(0xFF2563EB);
             c.drawCircle(sx, sy, 7 * dp, dot);
             c.drawCircle(sx, sy, 7 * dp, ring);
-            c.drawText("V" + sg.id, sx + 9 * dp, sy - 6 * dp, txt);
+            c.drawText("V" + sg.no, sx + 9 * dp, sy - 6 * dp, txt);
             if (!sg.open()) {
                 dot.setColor(0xFFDC2626);
                 c.drawCircle(a.x, a.y, 7 * dp, dot);
                 c.drawCircle(a.x, a.y, 7 * dp, ring);
-                c.drawText("R" + sg.id, a.x + 9 * dp, a.y - 6 * dp, txt);
+                c.drawText("R" + sg.no, a.x + 9 * dp, a.y - 6 * dp, txt);
             }
         }
         Location l = MeasureService.Live.loc;

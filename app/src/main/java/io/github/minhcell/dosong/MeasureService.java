@@ -132,6 +132,7 @@ public class MeasureService extends Service {
             wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dosong:measure");
             wl.acquire(12 * 3600 * 1000L);
             startLocation();
+            TrackStore.get(this).startSeg("", "", System.currentTimeMillis());
             h.post(tick);
         }
         fire();
@@ -160,7 +161,7 @@ public class MeasureService extends Service {
 
     private void stopMeasure() {
         long now = System.currentTimeMillis();
-        if (Live.inZone) TrackStore.get(this).endSeg("(dừng đo)", now);
+        TrackStore.get(this).endSeg("(dừng đo)", now);
         Live.running = false;
         Live.inZone = false;
         Live.matchedCell = null;
@@ -179,7 +180,7 @@ public class MeasureService extends Service {
         if (wl != null && wl.isHeld()) wl.release();
         if (tone != null) tone.release();
         if (Live.running) {
-            if (Live.inZone) TrackStore.get(this).endSeg("(dừng đo)", System.currentTimeMillis());
+            TrackStore.get(this).endSeg("(dừng đo)", System.currentTimeMillis());
             Live.running = false;
             Live.inZone = false;
         }
@@ -254,6 +255,7 @@ public class MeasureService extends Service {
                             : serving.tech + " " + serving.cgi() + " (" + serving.signalText() + ")";
                     String tgt = Live.matchedTarget;
                     store.endSeg(exitCell, now);
+                    store.startSeg("", "", now);
                     Live.lastExit = "CGI " + tgt + " KHÔNG CÒN TRÙNG\nCell hiện tại: " + exitCell;
                     Live.lastExitTime = now;
                     Live.matchedCell = null;
@@ -262,9 +264,15 @@ public class MeasureService extends Service {
                     alert("RA KHỎI VÙNG ĐO", "CGI " + tgt + " không còn trùng. Cell hiện tại: " + exitCell);
                 }
             }
+            if (Live.inZone) { // đang chờ xác nhận ra vùng: vẫn ghi để không đứt quãng
+                CellSnap sv = null;
+                for (CellSnap c : snaps) if (c.registered) { sv = c; break; }
+                record(sv, now);
+            }
             if (!Live.inZone) {
                 CellSnap serving = null;
                 for (CellSnap c : snaps) if (c.registered) { serving = c; break; }
+                record(serving, now);
                 updateRunNotif("Ngoài vùng • " + (serving == null ? "chưa đọc được cell" : serving.tech + " " + serving.cgi() + " " + serving.signalText()));
             }
         }
@@ -274,6 +282,11 @@ public class MeasureService extends Service {
     private void record(CellSnap c, long now) {
         Location l = Live.loc;
         if (l == null) return;
+        TrackStore st = TrackStore.get(this);
+        if (st.current() == null) { // vết vừa bị xóa khi đang đo
+            st.startSeg(Live.inZone ? Live.matchedTarget : "", c == null ? "" : c.cgi(), now);
+            lastRecT = 0;
+        }
         if (now - l.getTime() > 15000) return; // vị trí quá cũ
         float[] d = new float[1];
         if (lastRecT > 0) {
@@ -286,9 +299,11 @@ public class MeasureService extends Service {
         p.lon = l.getLongitude();
         p.acc = l.hasAccuracy() ? l.getAccuracy() : 0;
         p.speed = l.hasSpeed() ? l.getSpeed() : 0;
-        p.dbm = c.dbm; p.q2 = c.q2; p.q3 = c.q3;
-        p.pci = c.pci; p.arfcn = c.arfcn;
-        p.tech = c.tech; p.cgi = c.cgi();
+        if (c != null) {
+            p.dbm = c.dbm; p.q2 = c.q2; p.q3 = c.q3;
+            p.pci = c.pci; p.arfcn = c.arfcn;
+            p.tech = c.tech; p.cgi = c.cgi();
+        }
         TrackStore.get(this).addPt(p);
         lastRecT = now;
         lastRecLat = p.lat;
@@ -332,7 +347,9 @@ public class MeasureService extends Service {
 
     private void alert(String title, String text) {
         try {
-            Notification n = new Notification.Builder(this, CH_ALERT)
+            Notification.Builder nb = new Notification.Builder(this, CH_ALERT);
+            if (title.startsWith("RA KHỎI")) nb.setTimeoutAfter(3000);
+            Notification n = nb
                     .setSmallIcon(android.R.drawable.stat_notify_error)
                     .setContentTitle(title)
                     .setContentText(text)
