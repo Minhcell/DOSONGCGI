@@ -83,7 +83,8 @@ public class MeasureService extends Service {
             if (cur != null && LocationManager.GPS_PROVIDER.equals(cur.getProvider())
                     && !LocationManager.GPS_PROVIDER.equals(l.getProvider())
                     && System.currentTimeMillis() - cur.getTime() < 10000) return;
-            Live.loc = filterStill(cur, l);
+            boolean useFilter = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("gpsFilter", true);
+            Live.loc = useFilter ? filterStill(cur, l) : l;
         }
         @Override public void onStatusChanged(String p, int s, Bundle b) { }
         @Override public void onProviderEnabled(String p) { }

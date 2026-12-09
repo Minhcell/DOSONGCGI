@@ -59,7 +59,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
     private static final int[] NET_MNC = {4, 1, 2, 5, 7, -1};
     private Button btnStart;
     private TextView tvStatus, tvInfo;
-    private CheckBox cbVib, cbBeep;
+    private CheckBox cbVib, cbBeep, cbGps;
     private MapView map;
     private TrackOverlay overlay;
     private boolean follow = true, firstFix = true;
@@ -177,7 +177,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         r2.setOrientation(LinearLayout.HORIZONTAL);
         r2.setGravity(Gravity.CENTER_VERTICAL);
         cbVib = new CheckBox(this);
-        cbVib.setText("Rung liên tục khi trùng");
+        cbVib.setText("Rung liên tục");
         cbVib.setTextSize(13);
         cbVib.setChecked(sp.getBoolean("vibCont", true));
         cbVib.setOnCheckedChangeListener((v, c) -> sp.edit().putBoolean("vibCont", c).apply());
@@ -186,8 +186,17 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         cbBeep.setTextSize(13);
         cbBeep.setChecked(sp.getBoolean("beep", true));
         cbBeep.setOnCheckedChangeListener((v, c) -> sp.edit().putBoolean("beep", c).apply());
+        cbGps = new CheckBox(this);
+        cbGps.setText("Lọc GPS");
+        cbGps.setTextSize(13);
+        cbGps.setChecked(sp.getBoolean("gpsFilter", true));
+        cbGps.setOnCheckedChangeListener((v, c) -> {
+            sp.edit().putBoolean("gpsFilter", c).apply();
+            Toast.makeText(this, c ? "Bật lọc nhiễu GPS khi đứng yên" : "Tắt lọc: dùng vị trí GPS gốc", Toast.LENGTH_SHORT).show();
+        });
         r2.addView(cbVib);
         r2.addView(cbBeep);
+        r2.addView(cbGps);
         View sp1 = new View(this);
         r2.addView(sp1, new LinearLayout.LayoutParams(0, 1, 1));
         Button help = smallBtn(" ? ");
@@ -448,6 +457,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                         + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO. Màu theo tín hiệu: XANH = mạnh, ĐỎ = trung bình, VÀNG = yếu (4G RSRP: mạnh ≥ -95, trung bình -96 đến -105, yếu < -105 dBm; 3G RSCP: ≥ -85 / -86 đến -95 / < -95; 2G: ≥ -81 / -82 đến -91 / < -91).\n\n"
                         + "4. Khi ra khỏi vùng (không trùng liên tục " + Math.max(1, sp.getInt("exitDelay", 3)) + " giây): máy rung kiểu khác, báo CGI không còn trùng khoảng 3 giây rồi tự tắt. Đường đi ngoài vùng tô xám. Quay lại vùng thì báo và đo tiếp như ban đầu.\n\n"
                         + "App ghi liên tục cho đến khi bấm DỪNG.\n\n"
+                        + "Lọc GPS: khi đứng yên giữ chấm vị trí cố định, không nhảy do nhiễu GPS (hay gặp trong nhà, gần nhà cao tầng). Tắt nếu muốn dùng vị trí GPS gốc. Không ảnh hưởng số liệu sóng.\n\n"
                         + "Có thể tắt màn hình, app vẫn đo (thông báo ở thanh trạng thái). Nên bật GPS và cho app 'Không hạn chế pin'.\n"
                         + "Bản đồ cần Internet để tải nền; không có mạng vẫn vẽ đường đi trên nền trống và xuất KML/CSV bình thường.")
                 .setPositiveButton("Đóng", null).show();
