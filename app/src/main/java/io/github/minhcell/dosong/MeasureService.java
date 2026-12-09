@@ -83,12 +83,39 @@ public class MeasureService extends Service {
             if (cur != null && LocationManager.GPS_PROVIDER.equals(cur.getProvider())
                     && !LocationManager.GPS_PROVIDER.equals(l.getProvider())
                     && System.currentTimeMillis() - cur.getTime() < 10000) return;
-            Live.loc = l;
+            Live.loc = filterStill(cur, l);
         }
         @Override public void onStatusChanged(String p, int s, Bundle b) { }
         @Override public void onProviderEnabled(String p) { }
         @Override public void onProviderDisabled(String p) { }
     };
+
+    /**
+     * Lọc nhiễu GPS khi đứng yên: nếu đi chậm (< 3,6 km/h) và điểm mới chỉ lệch trong phạm vi
+     * sai số (8–30 m) thì giữ nguyên vị trí cũ, không cho chấm vị trí và đường đi nhảy lung tung.
+     * Chỉ thay điểm neo khi có điểm chính xác hơn hẳn.
+     */
+    private static Location filterStill(Location cur, Location l) {
+        if (cur == null) return l;
+        long now = System.currentTimeMillis();
+        float accNew = l.hasAccuracy() ? l.getAccuracy() : 50f;
+        float accCur = cur.hasAccuracy() ? cur.getAccuracy() : 50f;
+        // bỏ điểm quá kém khi đang có điểm tốt còn mới
+        if (accNew > 50f && accCur <= 50f && now - cur.getTime() < 15000) return cur;
+        float[] d = new float[1];
+        Location.distanceBetween(cur.getLatitude(), cur.getLongitude(), l.getLatitude(), l.getLongitude(), d);
+        boolean slow = !l.hasSpeed() || l.getSpeed() < 1.0f;
+        float thr = Math.max(8f, Math.min(30f, Math.max(accNew, accCur)));
+        if (slow && d[0] < thr) {
+            if (accNew < accCur * 0.6f) return l;          // điểm mới chính xác hơn hẳn: dời neo
+            Location keep = new Location(cur);             // giữ vị trí, cập nhật thời gian
+            keep.setTime(l.getTime());
+            keep.setElapsedRealtimeNanos(l.getElapsedRealtimeNanos());
+            keep.setSpeed(0f);
+            return keep;
+        }
+        return l;
+    }
 
     @Override public IBinder onBind(Intent i) { return null; }
 
