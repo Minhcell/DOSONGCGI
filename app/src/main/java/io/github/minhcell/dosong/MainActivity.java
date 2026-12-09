@@ -360,6 +360,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         StringBuilder b = new StringBuilder();
         b.append("Thời gian: ").append(f.format(new Date(p.t))).append('\n');
         b.append(sg.isZone() ? "TRONG VÙNG ĐO (đoạn " + sg.no + ")\nTrùng: " + sg.target : "NGOÀI VÙNG ĐO").append("\n\n");
+        b.append("Công nghệ: ").append(NetType.labelOf(p.tech)).append('\n');
         b.append(CellSnap.displayFromCgi(p.tech, p.cgi)).append('\n');
         if (p.pci >= 0) b.append(pciName(p.tech)).append(": ").append(p.pci).append('\n');
         if (p.arfcn >= 0) b.append(arfcnName(p.tech)).append(": ").append(p.arfcn).append('\n');
@@ -600,25 +601,29 @@ public class MainActivity extends Activity implements MeasureService.Listener {
             CellSnap mc = MeasureService.Live.matchedCell;
             int lv = mc == null ? -1 : CellSnap.level(mc.tech, mc.dbm);
             String lvTxt = lv >= 0 ? "Sóng " + CellSnap.LEVEL_NAMES[lv].toUpperCase(Locale.ROOT) + " (" + mc.dbm + " dBm)" : "Sóng: chưa đọc được";
-            tvStatus.setText("ĐANG TRONG VÙNG ĐO • " + lvTxt + "\nTrùng " + MeasureService.Live.matchedTarget);
+            tvStatus.setText("ĐANG TRONG VÙNG ĐO • " + lvTxt + "\nĐang đo " + MeasureService.Live.netLabel + " • Trùng " + MeasureService.Live.matchedTarget);
             tvStatus.setBackground(round(lv >= 0 ? CellSnap.levelColor(lv) : 0xFF16A34A, 0));
             if (lv == 2) tvStatus.setTextColor(0xFF111827); // nền vàng: chữ đen cho dễ đọc
         } else if (MeasureService.Live.lastExitTime > 0 && now - MeasureService.Live.lastExitTime < 3000) {
             tvStatus.setText("RA KHỎI VÙNG ĐO\n" + MeasureService.Live.lastExit);
             tvStatus.setBackground(round(0xFF6B7280, 0)); // xám = ngoài vùng
         } else {
-            tvStatus.setText("NGOÀI VÙNG ĐO — chưa trùng CGI");
+            String nl = MeasureService.Live.netLabel;
+            tvStatus.setText("NGOÀI VÙNG ĐO — chưa trùng CGI" + (nl == null || nl.isEmpty() ? "" : "\nĐang đo " + nl));
             tvStatus.setBackground(round(0xFF475569, 0));
         }
 
         StringBuilder b = new StringBuilder();
         List<CellSnap> cells = MeasureService.Live.cells;
         int nb = 0;
+        CellSnap firstReg = null;
+        for (CellSnap c : cells) if (c.registered) { firstReg = c; break; }
         StringBuilder nbs = new StringBuilder();
         for (CellSnap c : cells) {
             if (c.registered) {
                 b.append(c == MeasureService.Live.matchedCell ? "✔ " : "• ")
-                        .append(CellSnap.netName(c.mnc)).append(' ').append(c.tech)
+                        .append(CellSnap.netName(c.mnc)).append(" • ")
+                        .append(c == firstReg ? MeasureService.Live.netLabel : NetType.labelOf(c.tech))
                         .append("\n  ").append(c.display());
                 b.append("\n  ");
                 if (c.pci >= 0) b.append(pciName(c.tech)).append(' ').append(c.pci).append("  ");

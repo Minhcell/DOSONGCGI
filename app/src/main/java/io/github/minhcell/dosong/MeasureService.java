@@ -49,6 +49,7 @@ public class MeasureService extends Service {
         public static String lastExit = "";
         public static long lastExitTime;
         public static long ticks;
+        public static String netLabel = "";
     }
 
     public interface Listener { void onLive(); }
@@ -132,6 +133,7 @@ public class MeasureService extends Service {
             wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dosong:measure");
             wl.acquire(12 * 3600 * 1000L);
             startLocation();
+            NetType.start(this, tm);
             TrackStore.get(this).startSeg("", "", System.currentTimeMillis());
             h.post(tick);
         }
@@ -167,6 +169,7 @@ public class MeasureService extends Service {
         Live.matchedCell = null;
         h.removeCallbacks(tick);
         try { lm.removeUpdates(locL); } catch (Exception ignored) { }
+        NetType.stop(tm);
         if (wl != null && wl.isHeld()) wl.release();
         stopForeground(true);
         stopSelf();
@@ -176,6 +179,7 @@ public class MeasureService extends Service {
     @Override
     public void onDestroy() {
         h.removeCallbacks(tick);
+        NetType.stop(tm);
         try { lm.removeUpdates(locL); } catch (Exception ignored) { }
         if (wl != null && wl.isHeld()) wl.release();
         if (tone != null) tone.release();
@@ -214,6 +218,10 @@ public class MeasureService extends Service {
         List<CellSnap> snaps = CellSnap.fromList(list);
         Live.cells = snaps;
         long now = System.currentTimeMillis();
+        NetType.poll(tm);
+        CellSnap serving0 = null;
+        for (CellSnap c : snaps) if (c.registered) { serving0 = c; break; }
+        Live.netLabel = NetType.label(serving0, snaps);
 
         CellSnap hit = null;
         CgiTarget hitT = null;
@@ -235,7 +243,7 @@ public class MeasureService extends Service {
                 lastRecT = 0;
                 vibrate(new long[]{0, 900}, true);
                 if (beep && tone != null) tone.startTone(ToneGenerator.TONE_PROP_ACK, 300);
-                alert("ĐANG TRONG VÙNG ĐO", "Trùng " + Live.matchedTarget + " • " + hit.tech + " " + hit.signalText());
+                alert("ĐANG TRONG VÙNG ĐO", "Trùng " + Live.matchedTarget + " • " + Live.netLabel + " " + hit.signalText());
                 lastPulse = now;
             } else if (vibrateContinuous && now - lastPulse >= 2000) {
                 vibrate(new long[]{0, 250}, false);
@@ -243,7 +251,7 @@ public class MeasureService extends Service {
             }
             Live.matchedCell = hit;
             record(hit, now);
-            updateRunNotif("TRONG VÙNG: " + Live.matchedTarget + " • " + hit.signalText());
+            updateRunNotif("TRONG VÙNG • " + Live.netLabel + " • " + Live.matchedTarget + " • " + hit.signalText());
         } else {
             if (Live.inZone) {
                 missCount++;
@@ -252,7 +260,7 @@ public class MeasureService extends Service {
                     CellSnap serving = null;
                     for (CellSnap c : snaps) if (c.registered) { serving = c; break; }
                     String exitCell = serving == null ? "mất sóng / không đọc được cell"
-                            : serving.shortText() + " (" + serving.signalText() + ")";
+                            : Live.netLabel + " • " + serving.shortText() + " (" + serving.signalText() + ")";
                     String tgt = Live.matchedTarget;
                     store.endSeg(exitCell, now);
                     store.startSeg("", "", now);
@@ -273,7 +281,7 @@ public class MeasureService extends Service {
                 CellSnap serving = null;
                 for (CellSnap c : snaps) if (c.registered) { serving = c; break; }
                 record(serving, now);
-                updateRunNotif("Ngoài vùng • " + (serving == null ? "chưa đọc được cell" : serving.shortText() + " " + serving.signalText()));
+                updateRunNotif("Ngoài vùng • " + Live.netLabel + " • " + (serving == null ? "chưa đọc được cell" : serving.shortText() + " " + serving.signalText()));
             }
         }
         fire();
