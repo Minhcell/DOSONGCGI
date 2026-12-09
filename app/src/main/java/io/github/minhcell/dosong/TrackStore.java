@@ -227,31 +227,23 @@ public class TrackStore {
     public String toKml() {
         StringBuilder b = new StringBuilder();
         b.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document>\n");
-        b.append("<name>Đo sóng CGI ").append(time(System.currentTimeMillis())).append("</name>\n");
+        b.append("<name>Đo sóng CGI ").append(time(System.currentTimeMillis())).append("</name>\n<open>1</open>\n");
         for (int lv = -1; lv <= 3; lv++) {
             String c = kmlColor(CellSnap.levelColor(lv));
             b.append("<Style id=\"l").append(lv + 1).append("\"><LineStyle><color>").append(c)
-                    .append("</color><width>5</width></LineStyle><IconStyle><color>").append(c)
-                    .append("</color><scale>0.5</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/shaded_dot.png</href></Icon></IconStyle></Style>\n");
+                    .append("</color><width>6</width></LineStyle><IconStyle><color>").append(c)
+                    .append("</color><scale>0.4</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/shaded_dot.png</href></Icon></IconStyle>")
+                    .append("<LabelStyle><scale>0</scale></LabelStyle></Style>\n");
         }
-        b.append("<Style id=\"out\"><LineStyle><color>ffafa39c</color><width>3</width></LineStyle></Style>\n");
-        StringBuilder outLines = new StringBuilder();
+        b.append("<Style id=\"out\"><LineStyle><color>ffafa39c</color><width>4</width></LineStyle></Style>\n");
+        b.append("<Style id=\"vao\"><IconStyle><color>ffeb6325</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/blu-circle.png</href></Icon></IconStyle></Style>\n");
+        b.append("<Style id=\"ra\"><IconStyle><color>ff2626dc</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/red-circle.png</href></Icon></IconStyle></Style>\n");
+
+        // 1. đường đi trong vùng (màu theo mức sóng)
+        b.append("<Folder><name>Đường đi trong vùng (màu theo sóng)</name><open>1</open>\n");
         for (Seg s : segs) {
-            if (!s.isZone()) {
-                if (s.pts.size() < 2) continue;
-                outLines.append("<Placemark><name>Ngoài vùng</name><styleUrl>#out</styleUrl><LineString><tessellate>1</tessellate><coordinates>");
-                for (Pt p : s.pts) outLines.append(p.lon).append(',').append(p.lat).append(",0 ");
-                outLines.append("</coordinates></LineString></Placemark>\n");
-            }
-        }
-        if (outLines.length() > 0) b.append("<Folder><name>Đường đi ngoài vùng</name>\n").append(outLines).append("</Folder>\n");
-        for (Seg s : segs) {
-            if (!s.isZone()) continue;
-            b.append("<Folder><name>Đoạn ").append(s.no).append(" - ").append(esc(s.target)).append("</name>\n");
-            b.append("<description>Vào: ").append(time(s.start));
-            if (s.end > 0) b.append(" | Ra: ").append(time(s.end)).append(" | Cell khi ra: ").append(esc(s.exitCell));
-            b.append("</description>\n");
-            // đường đi, tách theo mức sóng
+            if (!s.isZone() || s.pts.size() < 2) continue;
+            String nm = "Đoạn " + s.no + " - " + esc(s.target);
             int i = 0;
             while (i < s.pts.size() - 1) {
                 int lv = CellSnap.level(s.pts.get(i + 1).tech, s.pts.get(i + 1).dbm);
@@ -262,14 +254,48 @@ public class TrackStore {
                     coords.append(s.pts.get(j).lon).append(',').append(s.pts.get(j).lat).append(",0 ");
                     j++;
                 }
-                b.append("<Placemark><styleUrl>#l").append(lv + 1).append("</styleUrl><LineString><tessellate>1</tessellate><coordinates>")
+                b.append("<Placemark><name>").append(nm).append("</name><styleUrl>#l").append(lv + 1)
+                        .append("</styleUrl><LineString><tessellate>1</tessellate><coordinates>")
                         .append(coords).append("</coordinates></LineString></Placemark>\n");
                 i = j - 1;
                 if (j >= s.pts.size()) break;
             }
+        }
+        b.append("</Folder>\n");
+
+        // 2. đường đi ngoài vùng (xám)
+        StringBuilder outLines = new StringBuilder();
+        for (Seg s : segs) {
+            if (s.isZone() || s.pts.size() < 2) continue;
+            outLines.append("<Placemark><name>Ngoài vùng</name><styleUrl>#out</styleUrl><LineString><tessellate>1</tessellate><coordinates>");
+            for (Pt p : s.pts) outLines.append(p.lon).append(',').append(p.lat).append(",0 ");
+            outLines.append("</coordinates></LineString></Placemark>\n");
+        }
+        if (outLines.length() > 0) b.append("<Folder><name>Đường đi ngoài vùng</name>\n").append(outLines).append("</Folder>\n");
+
+        // 3. điểm vào / ra vùng
+        b.append("<Folder><name>Điểm vào / ra vùng</name>\n");
+        for (Seg s : segs) {
+            if (!s.isZone() || s.pts.isEmpty()) continue;
+            Pt f = s.pts.get(0), l = s.pts.get(s.pts.size() - 1);
+            b.append("<Placemark><name>V").append(s.no).append("</name><styleUrl>#vao</styleUrl><description>Vào vùng ")
+                    .append(time(s.start)).append(" | ").append(esc(s.target)).append("</description><Point><coordinates>")
+                    .append(f.lon).append(',').append(f.lat).append(",0</coordinates></Point></Placemark>\n");
+            if (s.end > 0) {
+                b.append("<Placemark><name>R").append(s.no).append("</name><styleUrl>#ra</styleUrl><description>Ra vùng ")
+                        .append(time(s.end)).append(" | Cell khi ra: ").append(esc(s.exitCell)).append("</description><Point><coordinates>")
+                        .append(l.lon).append(',').append(l.lat).append(",0</coordinates></Point></Placemark>\n");
+            }
+        }
+        b.append("</Folder>\n");
+
+        // 4. từng điểm đo (ẩn sẵn, tick để xem)
+        b.append("<Folder><name>Điểm đo chi tiết (tick để xem)</name><visibility>0</visibility>\n");
+        for (Seg s : segs) {
+            if (!s.isZone()) continue;
             for (Pt p : s.pts) {
                 int lv = CellSnap.level(p.tech, p.dbm);
-                b.append("<Placemark><name></name><styleUrl>#l").append(lv + 1).append("</styleUrl><description>")
+                b.append("<Placemark><visibility>0</visibility><styleUrl>#l").append(lv + 1).append("</styleUrl><description>")
                         .append(time(p.t)).append(" | ").append(p.tech).append(' ').append(esc(p.cgi))
                         .append(" | ").append(v(p.dbm)).append(" dBm");
                 if (p.q2 != Integer.MIN_VALUE) b.append(" | Q ").append(p.q2);
@@ -277,8 +303,8 @@ public class TrackStore {
                 b.append("</description><Point><coordinates>").append(p.lon).append(',').append(p.lat)
                         .append(",0</coordinates></Point></Placemark>\n");
             }
-            b.append("</Folder>\n");
         }
+        b.append("</Folder>\n");
         b.append("</Document></kml>\n");
         return b.toString();
     }
