@@ -92,6 +92,8 @@ public class CgiTarget {
         }
         if (ci < 0) return false;
         if (s.ci == ci) return true;
+        // 4G: cho phép nhập eNB ID thay cho ECI (ECI = eNB x 256 + cell) → trùng mọi cell của trạm đó
+        if (s.isLte() && ci <= 0xFFFFF && (s.ci >> 8) == ci) return true;
         // 3G: cho phép nhập CI 16 bit (bỏ RNC)
         if (s.isUmts() && (s.ci & 0xFFFF) == ci) return true;
         return false;

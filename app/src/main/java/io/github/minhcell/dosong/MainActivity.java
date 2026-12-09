@@ -321,7 +321,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
     private void showHelp() {
         new AlertDialog.Builder(this).setTitle("Cách dùng")
                 .setMessage("1. Nhập CGI cần đo, mỗi dòng 1 CGI. Dấu ngăn cách tùy ý (-  .  /  khoảng trắng).\n\n"
-                        + "• 452-04-12345-678901 : MCC-MNC-LAC/TAC-CI (3G nhập CI đầy đủ hoặc CI 16 bit; 4G nhập ECI)\n"
+                        + "• 452-04-12345-678901 : MCC-MNC-LAC/TAC-CI (3G nhập CI đầy đủ hoặc CI 16 bit; 4G nhập ECI để trùng đúng 1 cell, hoặc eNB ID để trùng mọi cell của trạm)\n"
                         + "• 452-04-12345-2652-21 : MCC-MNC-TAC-eNB-cell (4G)\n"
                         + "• 12345-678901 : LAC/TAC-CI, mọi nhà mạng\n"
                         + "• 678901 : chỉ CI/ECI\n\n"
