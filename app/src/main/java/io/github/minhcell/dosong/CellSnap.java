@@ -134,7 +134,7 @@ public class CellSnap {
             case 0: return 0xFF16A34A;
             case 1: return 0xFFDC2626;
             case 2: return 0xFFEAB308;
-            default: return 0xFF6B7280;
+            default: return 0xFF7C3AED; // trong vùng nhưng không đọc được sóng: tím (khác xám ngoài vùng)
         }
     }
 

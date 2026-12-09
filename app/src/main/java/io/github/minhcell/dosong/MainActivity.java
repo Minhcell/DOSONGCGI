@@ -605,7 +605,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
             if (lv == 2) tvStatus.setTextColor(0xFF111827); // nền vàng: chữ đen cho dễ đọc
         } else if (MeasureService.Live.lastExitTime > 0 && now - MeasureService.Live.lastExitTime < 3000) {
             tvStatus.setText("RA KHỎI VÙNG ĐO\n" + MeasureService.Live.lastExit);
-            tvStatus.setBackground(round(0xFFDC2626, 0));
+            tvStatus.setBackground(round(0xFF6B7280, 0)); // xám = ngoài vùng
         } else {
             tvStatus.setText("NGOÀI VÙNG ĐO — chưa trùng CGI");
             tvStatus.setBackground(round(0xFF475569, 0));
