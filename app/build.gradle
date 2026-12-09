@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'io.github.minhcell.dosong'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'io.github.minhcell.dosong'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        rel {
+            storeFile file('release.keystore')
+            storePassword 'Ds7cGi24'
+            keyAlias 'k'
+            keyPassword 'Ds7cGi24'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.rel
+        }
+        debug {
+            signingConfig signingConfigs.rel
+        }
+    }
+    lint { abortOnError false; checkReleaseBuilds false }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation 'org.osmdroid:osmdroid-android:6.1.20'
+}

@@ -1,0 +1,44 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ 'README.md' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build APK
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          gradle :app:assembleRelease --no-daemon --stacktrace
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk DoSongCGI.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DoSongCGI-apk
+          path: DoSongCGI.apk
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Đo Sóng CGI v1.0.${{ github.run_number }}
+          make_latest: true
+          files: DoSongCGI.apk
+          body: |
+            Đo Sóng CGI — nhập CGI, đo sóng di động; trùng CGI thì rung và vẽ đường đi, ra khỏi vùng thì báo.
+            Tải file **DoSongCGI.apk** bên dưới và cài lên điện thoại Android (8.0 trở lên).

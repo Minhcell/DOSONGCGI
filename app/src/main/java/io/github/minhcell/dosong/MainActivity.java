@@ -1,0 +1,538 @@
+package io.github.minhcell.dosong;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.location.Location;
+import android.location.LocationManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.osmdroid.config.Configuration;
+import org.osmdroid.config.IConfigurationProvider;
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.MapView;
+
+import java.io.File;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+public class MainActivity extends Activity implements MeasureService.Listener {
+
+    private static final int REQ_PERM = 1, REQ_KML = 11, REQ_CSV = 12;
+
+    private SharedPreferences sp;
+    private EditText etCgi;
+    private Button btnStart;
+    private TextView tvStatus, tvInfo;
+    private CheckBox cbVib, cbBeep;
+    private MapView map;
+    private TrackOverlay overlay;
+    private boolean follow = true, firstFix = true;
+    private long shownExit;
+    private AlertDialog exitDlg;
+    private float dp;
+
+    private int px(float v) { return Math.round(v * dp); }
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        dp = getResources().getDisplayMetrics().density;
+        sp = getSharedPreferences(MeasureService.PREFS, MODE_PRIVATE);
+
+        IConfigurationProvider conf = Configuration.getInstance();
+        conf.load(this, getSharedPreferences("osm", MODE_PRIVATE));
+        conf.setUserAgentValue("DoSongCGI/1.0 (" + getPackageName() + ")");
+        File base = new File(getFilesDir(), "osmdroid");
+        conf.setOsmdroidBasePath(base);
+        conf.setOsmdroidTileCache(new File(base, "tiles"));
+
+        getWindow().setStatusBarColor(0xFF0F3D5E);
+        setContentView(buildUi());
+        shownExit = MeasureService.Live.lastExitTime;
+    }
+
+    // ---------------- giao diện ----------------
+
+    private GradientDrawable round(int color, int stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(px(8));
+        if (stroke != 0) g.setStroke(px(1), stroke);
+        return g;
+    }
+
+    private Button smallBtn(String t) {
+        Button bt = new Button(this);
+        bt.setText(t);
+        bt.setAllCaps(false);
+        bt.setTextSize(13);
+        bt.setTextColor(0xFF243141);
+        bt.setBackground(round(0xFFE6E9EC, 0xFFCDD4DA));
+        bt.setPadding(px(6), 0, px(6), 0);
+        bt.setMinHeight(0);
+        bt.setMinimumHeight(0);
+        bt.setMinWidth(0);
+        bt.setMinimumWidth(0);
+        return bt;
+    }
+
+    private View buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFFF3F4F6);
+        root.setPadding(px(8), px(8), px(8), px(8));
+
+        // tiêu đề
+        TextView title = new TextView(this);
+        title.setText("ĐO SÓNG CGI");
+        title.setTextColor(0xFF0F3D5E);
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(title);
+
+        // dòng nhập CGI + nút bắt đầu
+        LinearLayout r1 = new LinearLayout(this);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        r1.setGravity(Gravity.CENTER_VERTICAL);
+        etCgi = new EditText(this);
+        etCgi.setHint("CGI, mỗi dòng 1 CGI (VD 452-04-12345-678901)");
+        etCgi.setTextSize(14);
+        etCgi.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        etCgi.setMaxLines(3);
+        etCgi.setMinLines(1);
+        etCgi.setBackground(round(Color.WHITE, 0xFFCDD4DA));
+        etCgi.setPadding(px(8), px(6), px(8), px(6));
+        etCgi.setText(sp.getString("cgi", ""));
+        r1.addView(etCgi, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        btnStart = new Button(this);
+        btnStart.setTextSize(14);
+        btnStart.setTypeface(Typeface.DEFAULT_BOLD);
+        btnStart.setTextColor(Color.WHITE);
+        btnStart.setAllCaps(false);
+        btnStart.setOnClickListener(v -> toggle());
+        LinearLayout.LayoutParams lpS = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(44));
+        lpS.leftMargin = px(6);
+        r1.addView(btnStart, lpS);
+        root.addView(r1, new LinearLayout.LayoutParams(-1, -2));
+
+        // tùy chọn
+        LinearLayout r2 = new LinearLayout(this);
+        r2.setOrientation(LinearLayout.HORIZONTAL);
+        r2.setGravity(Gravity.CENTER_VERTICAL);
+        cbVib = new CheckBox(this);
+        cbVib.setText("Rung liên tục khi trùng");
+        cbVib.setTextSize(13);
+        cbVib.setChecked(sp.getBoolean("vibCont", true));
+        cbVib.setOnCheckedChangeListener((v, c) -> sp.edit().putBoolean("vibCont", c).apply());
+        cbBeep = new CheckBox(this);
+        cbBeep.setText("Âm báo");
+        cbBeep.setTextSize(13);
+        cbBeep.setChecked(sp.getBoolean("beep", true));
+        cbBeep.setOnCheckedChangeListener((v, c) -> sp.edit().putBoolean("beep", c).apply());
+        r2.addView(cbVib);
+        r2.addView(cbBeep);
+        View sp1 = new View(this);
+        r2.addView(sp1, new LinearLayout.LayoutParams(0, 1, 1));
+        Button help = smallBtn(" ? ");
+        help.setOnClickListener(v -> showHelp());
+        r2.addView(help, new LinearLayout.LayoutParams(-2, px(32)));
+        root.addView(r2);
+
+        // trạng thái
+        tvStatus = new TextView(this);
+        tvStatus.setTextSize(17);
+        tvStatus.setTypeface(Typeface.DEFAULT_BOLD);
+        tvStatus.setGravity(Gravity.CENTER);
+        tvStatus.setTextColor(Color.WHITE);
+        tvStatus.setPadding(px(6), px(8), px(6), px(8));
+        LinearLayout.LayoutParams lpSt = new LinearLayout.LayoutParams(-1, -2);
+        lpSt.topMargin = px(4);
+        root.addView(tvStatus, lpSt);
+
+        // thông tin cell
+        tvInfo = new TextView(this);
+        tvInfo.setTextSize(12);
+        tvInfo.setTypeface(Typeface.MONOSPACE);
+        tvInfo.setTextColor(0xFF111827);
+        tvInfo.setBackground(round(Color.WHITE, 0xFFCDD4DA));
+        tvInfo.setPadding(px(8), px(6), px(8), px(6));
+        LinearLayout.LayoutParams lpI = new LinearLayout.LayoutParams(-1, -2);
+        lpI.topMargin = px(4);
+        root.addView(tvInfo, lpI);
+
+        // bản đồ
+        FrameLayout fr = new FrameLayout(this);
+        map = new MapView(this);
+        map.setTileSource(TileSourceFactory.MAPNIK);
+        map.setMultiTouchControls(true);
+        map.setTilesScaledToDpi(true);
+        map.getController().setZoom(6.0);
+        map.getController().setCenter(new GeoPoint(16.0, 106.5));
+        overlay = new TrackOverlay(TrackStore.get(this), dp);
+        map.getOverlays().add(overlay);
+        map.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_MOVE) follow = false;
+            return false;
+        });
+        fr.addView(map, new FrameLayout.LayoutParams(-1, -1));
+        Button me = smallBtn("◎ Vị trí");
+        me.setOnClickListener(v -> { follow = true; centerMe(true); });
+        FrameLayout.LayoutParams lpMe = new FrameLayout.LayoutParams(-2, px(34), Gravity.TOP | Gravity.END);
+        lpMe.setMargins(px(6), px(6), px(6), px(6));
+        fr.addView(me, lpMe);
+        TextView legend = new TextView(this);
+        legend.setText(" ■ Tốt  ■ Khá  ■ Yếu  ■ Rất yếu   ● Vào  ● Ra ");
+        legend.setTextSize(10);
+        legend.setBackgroundColor(0xCCFFFFFF);
+        android.text.SpannableString ss = new android.text.SpannableString(legend.getText());
+        int[] cols = {CellSnap.levelColor(0), CellSnap.levelColor(1), CellSnap.levelColor(2), CellSnap.levelColor(3), 0xFF2563EB, 0xFFDC2626};
+        String s = legend.getText().toString();
+        int from = 0;
+        for (int c : cols) {
+            int idx = s.indexOf(c == 0xFF2563EB || c == 0xFFDC2626 ? '●' : '■', from);
+            if (idx < 0) break;
+            ss.setSpan(new android.text.style.ForegroundColorSpan(c), idx, idx + 1, 0);
+            from = idx + 1;
+        }
+        legend.setText(ss);
+        FrameLayout.LayoutParams lpL = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+        lpL.setMargins(px(4), px(4), px(4), px(4));
+        fr.addView(legend, lpL);
+        LinearLayout.LayoutParams lpM = new LinearLayout.LayoutParams(-1, 0, 1);
+        lpM.topMargin = px(4);
+        root.addView(fr, lpM);
+
+        // nút dưới
+        LinearLayout r3 = new LinearLayout(this);
+        r3.setOrientation(LinearLayout.HORIZONTAL);
+        String[] names = {"Nhật ký", "Xuất KML", "Xuất CSV", "Xóa vết"};
+        for (int i = 0; i < names.length; i++) {
+            Button bt = smallBtn(names[i]);
+            final int k = i;
+            bt.setOnClickListener(v -> bottom(k));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, px(38), 1);
+            if (i > 0) lp.leftMargin = px(4);
+            r3.addView(bt, lp);
+        }
+        LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(-1, -2);
+        lp3.topMargin = px(6);
+        root.addView(r3, lp3);
+        return root;
+    }
+
+    private void bottom(int k) {
+        TrackStore st = TrackStore.get(this);
+        switch (k) {
+            case 0: showLog(); break;
+            case 1:
+            case 2:
+                if (st.pointCount() == 0) { Toast.makeText(this, "Chưa có dữ liệu đường đi trùng CGI", Toast.LENGTH_SHORT).show(); return; }
+                String stamp = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date());
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                if (k == 1) { i.setType("application/vnd.google-earth.kml+xml"); i.putExtra(Intent.EXTRA_TITLE, "DoSong_" + stamp + ".kml"); }
+                else { i.setType("text/csv"); i.putExtra(Intent.EXTRA_TITLE, "DoSong_" + stamp + ".csv"); }
+                try { startActivityForResult(i, k == 1 ? REQ_KML : REQ_CSV); }
+                catch (Exception e) { Toast.makeText(this, "Máy không hỗ trợ lưu file", Toast.LENGTH_SHORT).show(); }
+                break;
+            case 3:
+                new AlertDialog.Builder(this)
+                        .setTitle("Xóa vết đo")
+                        .setMessage("Xóa toàn bộ đường đi và nhật ký đã ghi? Không khôi phục được.")
+                        .setPositiveButton("Xóa", (d, w) -> {
+                            boolean wasIn = MeasureService.Live.inZone;
+                            st.clear();
+                            if (wasIn) {
+                                MeasureService.Live.inZone = false;
+                                MeasureService.Live.matchedCell = null;
+                            }
+                            map.invalidate();
+                            refresh();
+                        })
+                        .setNegativeButton("Hủy", null).show();
+                break;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        Uri u = data.getData();
+        String content = req == REQ_KML ? TrackStore.get(this).toKml() : TrackStore.get(this).toCsv();
+        try (OutputStream os = getContentResolver().openOutputStream(u)) {
+            os.write(content.getBytes(StandardCharsets.UTF_8));
+            Toast.makeText(this, "Đã lưu file", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Lỗi lưu file: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showLog() {
+        TrackStore st = TrackStore.get(this);
+        StringBuilder b = new StringBuilder();
+        SimpleDateFormat f = new SimpleDateFormat("dd/MM HH:mm:ss", Locale.US);
+        for (int i = st.events.size() - 1; i >= 0; i--) {
+            TrackStore.Ev e = st.events.get(i);
+            b.append(f.format(new Date(e.t))).append("  ").append(e.text).append("\n\n");
+        }
+        if (b.length() == 0) b.append("Chưa có sự kiện.");
+        TextView tv = new TextView(this);
+        tv.setText(b);
+        tv.setTextSize(13);
+        tv.setPadding(px(16), px(8), px(16), px(8));
+        tv.setTextIsSelectable(true);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this).setTitle("Nhật ký vào/ra vùng (" + st.segs.size() + " đoạn, " + st.pointCount() + " điểm)")
+                .setView(sv).setPositiveButton("Đóng", null).show();
+    }
+
+    private void showHelp() {
+        new AlertDialog.Builder(this).setTitle("Cách dùng")
+                .setMessage("1. Nhập CGI cần đo, mỗi dòng 1 CGI. Dấu ngăn cách tùy ý (-  .  /  khoảng trắng).\n\n"
+                        + "• 452-04-12345-678901 : MCC-MNC-LAC/TAC-CI (3G nhập CI đầy đủ hoặc CI 16 bit; 4G nhập ECI)\n"
+                        + "• 452-04-12345-2652-21 : MCC-MNC-TAC-eNB-cell (4G)\n"
+                        + "• 12345-678901 : LAC/TAC-CI, mọi nhà mạng\n"
+                        + "• 678901 : chỉ CI/ECI\n\n"
+                        + "2. Bấm BẮT ĐẦU ĐO. App đọc cell đang phục vụ mỗi giây.\n\n"
+                        + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO và bắt đầu ghi đường đi (màu theo mức sóng).\n\n"
+                        + "4. Khi ra khỏi vùng (không trùng liên tục " + Math.max(1, sp.getInt("exitDelay", 3)) + " giây): máy rung kiểu khác, báo CGI không còn trùng và cell mới.\n\n"
+                        + "Có thể tắt màn hình, app vẫn đo (thông báo ở thanh trạng thái). Nên bật GPS và cho app 'Không hạn chế pin'.\n"
+                        + "Bản đồ cần Internet để tải nền; không có mạng vẫn vẽ đường đi trên nền trống và xuất KML/CSV bình thường.")
+                .setPositiveButton("Đóng", null).show();
+    }
+
+    // ---------------- bắt đầu / dừng ----------------
+
+    private void toggle() {
+        if (MeasureService.Live.running) {
+            startService(new Intent(this, MeasureService.class).setAction("stop"));
+            refresh();
+            return;
+        }
+        String text = etCgi.getText().toString();
+        List<CgiTarget> t = CgiTarget.parseAll(text);
+        if (t.isEmpty()) {
+            Toast.makeText(this, "Nhập ít nhất 1 CGI hợp lệ", Toast.LENGTH_LONG).show();
+            return;
+        }
+        sp.edit().putString("cgi", text).apply();
+        List<String> need = new ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            need.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            need.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        }
+        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.READ_PHONE_STATE);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (!need.isEmpty()) {
+            requestPermissions(need.toArray(new String[0]), REQ_PERM);
+            return;
+        }
+        startMeasure();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req != REQ_PERM) return;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) startMeasure();
+        else new AlertDialog.Builder(this).setTitle("Cần quyền vị trí")
+                .setMessage("Android chỉ cho đọc thông tin cell khi app có quyền Vị trí chính xác. Hãy cấp quyền trong Cài đặt.")
+                .setPositiveButton("Mở cài đặt", (d, w) -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))))
+                .setNegativeButton("Đóng", null).show();
+    }
+
+    private void startMeasure() {
+        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        boolean gpsOn = false;
+        try { gpsOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER); } catch (Exception ignored) { }
+        if (!gpsOn) {
+            new AlertDialog.Builder(this).setTitle("GPS đang tắt")
+                    .setMessage("Cần bật Vị trí (GPS) để đọc cell và vẽ đường đi.")
+                    .setPositiveButton("Bật GPS", (d, w) -> startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)))
+                    .setNegativeButton("Đo tiếp", (d, w) -> launchService())
+                    .show();
+            return;
+        }
+        launchService();
+    }
+
+    private void launchService() {
+        startForegroundService(new Intent(this, MeasureService.class));
+        follow = true;
+        askBattery();
+        refresh();
+    }
+
+    private void askBattery() {
+        if (sp.getBoolean("askedBat", false)) return;
+        sp.edit().putBoolean("askedBat", true).apply();
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            try {
+                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) { }
+        }
+    }
+
+    // ---------------- cập nhật màn hình ----------------
+
+    @Override public void onLive() { runOnUiThread(this::refresh); }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        map.onResume();
+        MeasureService.listener = this;
+        refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        map.onPause();
+        if (MeasureService.listener == this) MeasureService.listener = null;
+        String text = etCgi.getText().toString();
+        sp.edit().putString("cgi", text).apply();
+    }
+
+    private void centerMe(boolean zoom) {
+        Location l = MeasureService.Live.loc;
+        if (l == null) {
+            if (zoom) Toast.makeText(this, "Chưa có vị trí GPS", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        GeoPoint g = new GeoPoint(l.getLatitude(), l.getLongitude());
+        if (zoom || firstFix) {
+            map.getController().setZoom(17.0);
+            map.getController().setCenter(g);
+            firstFix = false;
+        } else {
+            map.getController().animateTo(g);
+        }
+    }
+
+    private static String arfcnName(String tech) {
+        switch (tech) {
+            case "GSM": return "ARFCN";
+            case "WCDMA": return "UARFCN";
+            case "LTE": return "EARFCN";
+            case "NR": return "NRARFCN";
+        }
+        return "ARFCN";
+    }
+
+    private static String pciName(String tech) {
+        switch (tech) {
+            case "GSM": return "BSIC";
+            case "WCDMA": return "PSC";
+        }
+        return "PCI";
+    }
+
+    private void refresh() {
+        boolean run = MeasureService.Live.running;
+        btnStart.setText(run ? "DỪNG" : "BẮT ĐẦU ĐO");
+        btnStart.setBackground(round(run ? 0xFFDC2626 : 0xFF0F3D5E, 0));
+        etCgi.setEnabled(!run);
+        if (run) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        long now = System.currentTimeMillis();
+        if (!run) {
+            tvStatus.setText("CHƯA ĐO");
+            tvStatus.setBackground(round(0xFF6B7280, 0));
+        } else if (MeasureService.Live.inZone) {
+            tvStatus.setText("ĐANG TRONG VÙNG ĐO\nTrùng CGI " + MeasureService.Live.matchedTarget);
+            tvStatus.setBackground(round(0xFF16A34A, 0));
+        } else if (MeasureService.Live.lastExitTime > 0 && now - MeasureService.Live.lastExitTime < 15000) {
+            tvStatus.setText("RA KHỎI VÙNG ĐO\n" + MeasureService.Live.lastExit);
+            tvStatus.setBackground(round(0xFFDC2626, 0));
+        } else {
+            tvStatus.setText("NGOÀI VÙNG ĐO — chưa trùng CGI");
+            tvStatus.setBackground(round(0xFF475569, 0));
+        }
+
+        StringBuilder b = new StringBuilder();
+        List<CellSnap> cells = MeasureService.Live.cells;
+        int nb = 0;
+        StringBuilder nbs = new StringBuilder();
+        for (CellSnap c : cells) {
+            if (c.registered) {
+                b.append(c == MeasureService.Live.matchedCell ? "✔ " : "• ")
+                        .append(c.tech).append(' ').append(c.cgi());
+                String ex = c.extraId();
+                if (!ex.isEmpty()) b.append("\n  ").append(ex);
+                b.append("\n  ");
+                if (c.pci >= 0) b.append(pciName(c.tech)).append(' ').append(c.pci).append("  ");
+                if (c.arfcn >= 0) b.append(arfcnName(c.tech)).append(' ').append(c.arfcn);
+                b.append("\n  ").append(c.signalText()).append('\n');
+            } else if (nb < 6) {
+                nb++;
+                if (nbs.length() > 0) nbs.append(" | ");
+                nbs.append(pciName(c.tech)).append(' ').append(c.pci >= 0 ? String.valueOf(c.pci) : "?")
+                        .append(' ').append(c.dbm == Integer.MIN_VALUE ? "?" : String.valueOf(c.dbm));
+            }
+        }
+        if (run && b.length() == 0) b.append("Chưa đọc được cell phục vụ (kiểm tra SIM, quyền vị trí, GPS)\n");
+        if (nbs.length() > 0) b.append("Lân cận: ").append(nbs).append('\n');
+        Location l = MeasureService.Live.loc;
+        if (l != null) {
+            b.append(String.format(Locale.US, "GPS %.5f, %.5f", l.getLatitude(), l.getLongitude()));
+            if (l.hasAccuracy()) b.append(" ±").append(Math.round(l.getAccuracy())).append("m");
+            if (l.hasSpeed()) b.append("  ").append(Math.round(l.getSpeed() * 3.6f)).append(" km/h");
+            b.append('\n');
+        } else if (run) b.append("Đang chờ GPS…\n");
+        TrackStore st = TrackStore.get(this);
+        b.append("Đã ghi: ").append(st.segs.size()).append(" đoạn, ").append(st.pointCount()).append(" điểm");
+        tvInfo.setText(b);
+
+        if (follow && l != null && run) centerMe(false);
+        map.invalidate();
+
+        // hộp báo ra khỏi vùng
+        long ex = MeasureService.Live.lastExitTime;
+        if (ex > shownExit) {
+            shownExit = ex;
+            if (exitDlg != null && exitDlg.isShowing()) exitDlg.dismiss();
+            exitDlg = new AlertDialog.Builder(this)
+                    .setTitle("⚠ RA KHỎI VÙNG ĐO")
+                    .setMessage(MeasureService.Live.lastExit)
+                    .setPositiveButton("OK", null).create();
+            if (!isFinishing()) exitDlg.show();
+        }
+    }
+}
