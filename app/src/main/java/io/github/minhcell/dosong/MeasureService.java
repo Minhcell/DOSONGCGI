@@ -231,11 +231,11 @@ public class MeasureService extends Service {
             if (!Live.inZone) {
                 Live.inZone = true;
                 Live.matchedTarget = hitT.label();
-                store.startSeg(Live.matchedTarget, hit.cgi(), now);
+                store.startSeg(Live.matchedTarget, hit.display(), now);
                 lastRecT = 0;
                 vibrate(new long[]{0, 900}, true);
                 if (beep && tone != null) tone.startTone(ToneGenerator.TONE_PROP_ACK, 300);
-                alert("ĐANG TRONG VÙNG ĐO", "Trùng CGI " + Live.matchedTarget + " • " + hit.tech + " " + hit.signalText());
+                alert("ĐANG TRONG VÙNG ĐO", "Trùng " + Live.matchedTarget + " • " + hit.tech + " " + hit.signalText());
                 lastPulse = now;
             } else if (vibrateContinuous && now - lastPulse >= 2000) {
                 vibrate(new long[]{0, 250}, false);
@@ -252,16 +252,16 @@ public class MeasureService extends Service {
                     CellSnap serving = null;
                     for (CellSnap c : snaps) if (c.registered) { serving = c; break; }
                     String exitCell = serving == null ? "mất sóng / không đọc được cell"
-                            : serving.tech + " " + serving.cgi() + " (" + serving.signalText() + ")";
+                            : serving.shortText() + " (" + serving.signalText() + ")";
                     String tgt = Live.matchedTarget;
                     store.endSeg(exitCell, now);
                     store.startSeg("", "", now);
-                    Live.lastExit = "CGI " + tgt + " KHÔNG CÒN TRÙNG\nCell hiện tại: " + exitCell;
+                    Live.lastExit = tgt + " KHÔNG CÒN TRÙNG\nCell hiện tại: " + exitCell;
                     Live.lastExitTime = now;
                     Live.matchedCell = null;
                     vibrate(new long[]{0, 200, 150, 200, 150, 200, 150, 600}, true);
                     if (beep && tone != null) tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 900);
-                    alert("RA KHỎI VÙNG ĐO", "CGI " + tgt + " không còn trùng. Cell hiện tại: " + exitCell);
+                    alert("RA KHỎI VÙNG ĐO", tgt + " không còn trùng. Cell hiện tại: " + exitCell);
                 }
             }
             if (Live.inZone) { // đang chờ xác nhận ra vùng: vẫn ghi để không đứt quãng
@@ -273,7 +273,7 @@ public class MeasureService extends Service {
                 CellSnap serving = null;
                 for (CellSnap c : snaps) if (c.registered) { serving = c; break; }
                 record(serving, now);
-                updateRunNotif("Ngoài vùng • " + (serving == null ? "chưa đọc được cell" : serving.tech + " " + serving.cgi() + " " + serving.signalText()));
+                updateRunNotif("Ngoài vùng • " + (serving == null ? "chưa đọc được cell" : serving.shortText() + " " + serving.signalText()));
             }
         }
         fire();

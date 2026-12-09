@@ -506,7 +506,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
             tvStatus.setText("CHƯA ĐO");
             tvStatus.setBackground(round(0xFF6B7280, 0));
         } else if (MeasureService.Live.inZone) {
-            tvStatus.setText("ĐANG TRONG VÙNG ĐO\nTrùng CGI " + MeasureService.Live.matchedTarget);
+            tvStatus.setText("ĐANG TRONG VÙNG ĐO\nTrùng " + MeasureService.Live.matchedTarget);
             tvStatus.setBackground(round(0xFF16A34A, 0));
         } else if (MeasureService.Live.lastExitTime > 0 && now - MeasureService.Live.lastExitTime < 3000) {
             tvStatus.setText("RA KHỎI VÙNG ĐO\n" + MeasureService.Live.lastExit);
@@ -523,9 +523,8 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         for (CellSnap c : cells) {
             if (c.registered) {
                 b.append(c == MeasureService.Live.matchedCell ? "✔ " : "• ")
-                        .append(c.tech).append(' ').append(c.cgi());
-                String ex = c.extraId();
-                if (!ex.isEmpty()) b.append("\n  ").append(ex);
+                        .append(CellSnap.netName(c.mnc)).append(' ').append(c.tech)
+                        .append("\n  ").append(c.display());
                 b.append("\n  ");
                 if (c.pci >= 0) b.append(pciName(c.tech)).append(' ').append(c.pci).append("  ");
                 if (c.arfcn >= 0) b.append(arfcnName(c.tech)).append(' ').append(c.arfcn);

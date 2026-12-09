@@ -107,10 +107,11 @@ public class CgiTarget {
     }
 
     public String label() {
-        if (mcc >= 0 && mnc >= 0 && lac >= 0) {
-            if (enb >= 0) return mcc + "-" + String.format("%02d", mnc) + "-" + lac + "-" + (enb * 256 + cid);
-            return mcc + "-" + String.format("%02d", mnc) + "-" + lac + "-" + ci;
-        }
-        return raw;
+        StringBuilder b = new StringBuilder();
+        if (lac >= 0) b.append("LAC ").append(lac).append(" • ");
+        if (enb >= 0) b.append("Cell/eNB ").append(enb).append('-').append(cid).append(" (ECI ").append(enb * 256 + cid).append(')');
+        else if (ci > 0xFFFFF) b.append("Cell/eNB ").append(ci >> 8).append('-').append(ci & 0xFF).append(" (ECI ").append(ci).append(')');
+        else b.append("Cell/eNB ").append(ci);
+        return b.toString();
     }
 }

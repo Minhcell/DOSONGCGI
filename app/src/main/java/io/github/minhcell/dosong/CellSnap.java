@@ -44,6 +44,33 @@ public class CellSnap {
         return b.toString();
     }
 
+    public static String netName(int mnc) {
+        switch (mnc) {
+            case 1: return "MobiFone";
+            case 2: return "VinaPhone";
+            case 4: return "Viettel";
+            case 5: return "Vietnamobile";
+            case 7: return "Gmobile";
+        }
+        return mnc >= 0 ? "Mạng " + mnc : "";
+    }
+
+    /** Hiển thị: LAC 65002 • Cell/eNB 564365-31 (ECI 144477471). */
+    public String display() {
+        String l = (lac >= 0 ? String.valueOf(lac) : "?");
+        if (ci < 0) return "LAC " + l + " • Cell ?";
+        if (isLte()) return "LAC " + l + " • Cell/eNB " + (ci >> 8) + "-" + (ci & 0xFF) + " (ECI " + ci + ")";
+        if (isUmts()) return "LAC " + l + " • CI " + ci + " (RNC " + (ci >> 16) + " / CID " + (ci & 0xFFFF) + ")";
+        if ("NR".equals(tech)) return "TAC " + l + " • gNB " + (ci >> 12) + "-" + (ci & 0xFFF) + " (NCI " + ci + ")";
+        return "LAC " + l + " • CI " + ci;
+    }
+
+    /** Tên mạng + công nghệ + LAC/Cell. */
+    public String shortText() {
+        String n = netName(mnc);
+        return (n.isEmpty() ? "" : n + " ") + tech + " " + display();
+    }
+
     /** Mô tả thêm: eNB/cell cho LTE, RNC/CID cho 3G. */
     public String extraId() {
         if (ci < 0) return "";
