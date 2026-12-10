@@ -83,8 +83,113 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         conf.setOsmdroidTileCache(new File(base, "tiles"));
 
         getWindow().setStatusBarColor(0xFF0F3D5E);
+        if (!Activation.isActivated(this)) {
+            setContentView(buildLockUi());
+            return;
+        }
+        openMain();
+    }
+
+    private boolean uiReady;
+
+    private void openMain() {
         setContentView(buildUi());
+        uiReady = true;
         shownExit = MeasureService.Live.lastExitTime;
+    }
+
+    // ---------------- màn hình kích hoạt (giống app Gọi Ẩn) ----------------
+
+    private View buildLockUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF0F3D5E);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(px(24), px(48), px(24), px(24));
+
+        TextView t = new TextView(this);
+        t.setText("🔒 ĐO SÓNG CGI");
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(22);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        root.addView(t);
+
+        TextView n = new TextView(this);
+        n.setText("App cần mã mở khóa. Gửi MÃ MÁY dưới đây cho người quản lý để nhận mã mở khóa.");
+        n.setTextColor(0xFFCBD5E1);
+        n.setTextSize(14);
+        n.setGravity(Gravity.CENTER);
+        n.setPadding(0, px(12), 0, px(16));
+        root.addView(n);
+
+        TextView lb = new TextView(this);
+        lb.setText("Mã máy");
+        lb.setTextColor(0xFF94A3B8);
+        lb.setTextSize(13);
+        root.addView(lb);
+
+        final String code = Activation.deviceCodeShow(this);
+        TextView tvCode = new TextView(this);
+        tvCode.setText(code);
+        tvCode.setTextColor(Color.WHITE);
+        tvCode.setTextSize(24);
+        tvCode.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvCode.setGravity(Gravity.CENTER);
+        tvCode.setPadding(px(8), px(12), px(8), px(12));
+        tvCode.setBackground(round(0xFF16324A, 0xFF22C55E));
+        tvCode.setTextIsSelectable(true);
+        root.addView(tvCode, new LinearLayout.LayoutParams(-1, -2));
+
+        Button cp = smallBtn("Sao chép mã máy");
+        cp.setOnClickListener(v -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Ma may", code.replace("-", "")));
+            Toast.makeText(this, "Đã sao chép mã máy", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams lpCp = new LinearLayout.LayoutParams(-1, px(42));
+        lpCp.topMargin = px(8);
+        root.addView(cp, lpCp);
+
+        final EditText in = new EditText(this);
+        in.setHint("Dán mã mở khóa vào đây");
+        in.setTextSize(14);
+        in.setTypeface(Typeface.MONOSPACE);
+        in.setBackground(round(Color.WHITE, 0xFFCDD4DA));
+        in.setPadding(px(10), px(10), px(10), px(10));
+        in.setMinLines(3);
+        in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        LinearLayout.LayoutParams lpIn = new LinearLayout.LayoutParams(-1, -2);
+        lpIn.topMargin = px(24);
+        root.addView(in, lpIn);
+
+        Button ok = new Button(this);
+        ok.setText("MỞ KHÓA");
+        ok.setTextColor(Color.WHITE);
+        ok.setTypeface(Typeface.DEFAULT_BOLD);
+        ok.setBackground(round(0xFF22C55E, 0));
+        ok.setOnClickListener(v -> {
+            String val = in.getText().toString();
+            if (val.trim().isEmpty()) { Toast.makeText(this, "Nhập mã mở khóa", Toast.LENGTH_SHORT).show(); return; }
+            if (Activation.tryActivate(this, val)) {
+                Toast.makeText(this, "Mở khóa thành công", Toast.LENGTH_SHORT).show();
+                openMain();
+                map.onResume();
+                MeasureService.listener = this;
+                refresh();
+            } else {
+                Toast.makeText(this, "Mã mở khóa không đúng hoặc không phải của máy này", Toast.LENGTH_LONG).show();
+            }
+        });
+        LinearLayout.LayoutParams lpOk = new LinearLayout.LayoutParams(-1, px(48));
+        lpOk.topMargin = px(12);
+        root.addView(ok, lpOk);
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(0xFF0F3D5E);
+        sv.addView(root);
+        return sv;
     }
 
     // ---------------- giao diện ----------------
@@ -651,11 +756,12 @@ public class MainActivity extends Activity implements MeasureService.Listener {
 
     // ---------------- cập nhật màn hình ----------------
 
-    @Override public void onLive() { runOnUiThread(this::refresh); }
+    @Override public void onLive() { if (uiReady) runOnUiThread(this::refresh); }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (!uiReady) return;
         map.onResume();
         MeasureService.listener = this;
         refresh();
@@ -664,6 +770,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
     @Override
     protected void onPause() {
         super.onPause();
+        if (!uiReady) return;
         map.onPause();
         if (MeasureService.listener == this) MeasureService.listener = null;
         String text = etCgi.getText().toString();

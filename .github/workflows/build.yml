@@ -21,6 +21,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Chèn khóa kích hoạt
+        env:
+          PUB: ${{ secrets.UNLOCK_PUBKEY }}
+        run: |
+          F=app/src/main/java/io/github/minhcell/dosong/Activation.java
+          PUB=$(echo "$PUB" | tr -d ' \r\n')
+          if [ -n "$PUB" ]; then
+            echo "::add-mask::$PUB"
+            sed -i "s|__UNLOCKPUB__|$PUB|" "$F"
+            echo "Kich hoat: BAT"
+          else
+            echo "Kich hoat: TAT (chua dat secret UNLOCK_PUBKEY)"
+          fi
       - name: Build APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
@@ -35,8 +48,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.6.${{ github.run_number }}
-          name: Đo Sóng CGI v2.6.${{ github.run_number }}
+          tag_name: v3.0.${{ github.run_number }}
+          name: Đo Sóng CGI v3.0.${{ github.run_number }}
           make_latest: true
           files: DoSongCGI.apk
           body: |

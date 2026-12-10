@@ -6,8 +6,8 @@ android {
         applicationId 'io.github.minhcell.dosong'
         minSdk 26
         targetSdk 34
-        versionCode 17
-        versionName '2.6'
+        versionCode 18
+        versionName '3.0'
     }
     signingConfigs {
         rel {
@@ -19,7 +19,8 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.rel
         }
         debug {
