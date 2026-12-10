@@ -133,7 +133,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         TextView tvCode = new TextView(this);
         tvCode.setText(code);
         tvCode.setTextColor(Color.WHITE);
-        tvCode.setTextSize(24);
+        tvCode.setTextSize(20);
         tvCode.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tvCode.setGravity(Gravity.CENTER);
         tvCode.setPadding(px(8), px(12), px(8), px(12));

@@ -35,7 +35,11 @@ public final class Activation {
 
     private static SharedPreferences sp(Context c) { return c.getSharedPreferences(P, Context.MODE_PRIVATE); }
 
-    /** Mã máy 16 ký tự hex, sinh ngẫu nhiên theo lần cài (gỡ app cài lại sẽ ra mã mới). */
+    /**
+     * Mã máy 28 ký tự hex, cùng kiểu app Gọi Mã Hóa v4.15:
+     * 12 hex ngẫu nhiên theo lần cài + 16 hex mã thiết bị (ANDROID_ID) ở cuối
+     * (công cụ Tạo Mã Khóa giải 16 hex cuối ra số thập phân để ghi sổ).
+     */
     public static String deviceCodeRaw(Context c) {
         SharedPreferences s = sp(c);
         String id = s.getString("installId", null);
@@ -48,19 +52,50 @@ public final class Activation {
             id = b.toString();
             s.edit().putString("installId", id).commit();
         }
+        String head;
         try {
             byte[] h = MessageDigest.getInstance("SHA-256").digest(("dev2|" + id).getBytes(StandardCharsets.UTF_8));
             StringBuilder o = new StringBuilder();
-            for (int i = 0; i < 8; i++) o.append(String.format("%02X", h[i] & 0xFF));
-            return o.toString();
+            for (int i = 0; i < 6; i++) o.append(String.format("%02X", h[i] & 0xFF));
+            head = o.toString();
         } catch (Exception e) {
-            return id.substring(0, 16).toUpperCase();
+            head = "000000000000";
         }
+        return head + deviceId16(c);
+    }
+
+    private static String deviceId16(Context c) {
+        String a = "";
+        try {
+            a = android.provider.Settings.Secure.getString(c.getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+            if (a == null) a = "";
+            a = a.replaceAll("[^0-9a-fA-F]", "");
+            if (a.length() > 16) a = a.substring(0, 16);
+            if (!a.isEmpty()) while (a.length() < 16) a = "0" + a;
+        } catch (Exception ignored) { a = ""; }
+        if (a.length() < 16) { // không lấy được: dùng mã ổn định lưu riêng
+            SharedPreferences s = sp(c);
+            a = s.getString("devId16", "");
+            if (a.length() < 16) {
+                byte[] r = new byte[8];
+                new SecureRandom().nextBytes(r);
+                StringBuilder b = new StringBuilder();
+                for (byte x : r) b.append(String.format("%02X", x & 0xFF));
+                a = b.toString();
+                s.edit().putString("devId16", a).commit();
+            }
+        }
+        return a.toUpperCase();
     }
 
     public static String deviceCodeShow(Context c) {
         String r = deviceCodeRaw(c);
-        return r.substring(0, 4) + "-" + r.substring(4, 8) + "-" + r.substring(8, 12) + "-" + r.substring(12);
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < r.length(); i += 4) {
+            if (b.length() > 0) b.append('-');
+            b.append(r, i, Math.min(r.length(), i + 4));
+        }
+        return b.toString();
     }
 
     /** Đã kích hoạt: kiểm tra lại chữ ký đã lưu mỗi lần mở app (không tin cờ lưu sẵn). */
