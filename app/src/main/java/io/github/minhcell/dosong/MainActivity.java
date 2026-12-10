@@ -108,7 +108,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         root.setPadding(px(24), px(48), px(24), px(24));
 
         TextView t = new TextView(this);
-        t.setText("🔒 ĐO SÓNG CGI");
+        t.setText("🔒 Kích hoạt ứng dụng");
         t.setTextColor(Color.WHITE);
         t.setTextSize(22);
         t.setTypeface(Typeface.DEFAULT_BOLD);
@@ -116,7 +116,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         root.addView(t);
 
         TextView n = new TextView(this);
-        n.setText("App cần mã mở khóa. Gửi MÃ MÁY dưới đây cho người quản lý để nhận mã mở khóa.");
+        n.setText("Ứng dụng cần được kích hoạt trước khi dùng. Gửi mã máy bên dưới cho người quản lý để nhận mã mở khóa.");
         n.setTextColor(0xFFCBD5E1);
         n.setTextSize(14);
         n.setGravity(Gravity.CENTER);
@@ -124,7 +124,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         root.addView(n);
 
         TextView lb = new TextView(this);
-        lb.setText("Mã máy");
+        lb.setText("Mã máy của bạn");
         lb.setTextColor(0xFF94A3B8);
         lb.setTextSize(13);
         root.addView(lb);
@@ -141,7 +141,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         tvCode.setTextIsSelectable(true);
         root.addView(tvCode, new LinearLayout.LayoutParams(-1, -2));
 
-        Button cp = smallBtn("Sao chép mã máy");
+        Button cp = smallBtn("📋 Sao chép mã máy");
         cp.setOnClickListener(v -> {
             android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Ma may", code.replace("-", "")));
@@ -152,7 +152,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         root.addView(cp, lpCp);
 
         final EditText in = new EditText(this);
-        in.setHint("Dán mã mở khóa vào đây");
+        in.setHint("Dán mã chạy app (hex)");
         in.setTextSize(14);
         in.setTypeface(Typeface.MONOSPACE);
         in.setBackground(round(Color.WHITE, 0xFFCDD4DA));
@@ -164,7 +164,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         root.addView(in, lpIn);
 
         Button ok = new Button(this);
-        ok.setText("MỞ KHÓA");
+        ok.setText("Mở khóa");
         ok.setTextColor(Color.WHITE);
         ok.setTypeface(Typeface.DEFAULT_BOLD);
         ok.setBackground(round(0xFF22C55E, 0));
