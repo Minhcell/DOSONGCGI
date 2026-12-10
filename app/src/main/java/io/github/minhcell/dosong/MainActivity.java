@@ -57,7 +57,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
     private Spinner spNet;
     private static final String[] NET_NAMES = {"Viettel", "MobiFone", "VinaPhone", "Vietnamobile", "Gmobile", "Mọi nhà mạng"};
     private static final int[] NET_MNC = {4, 1, 2, 5, 7, -1};
-    private Button btnStart;
+    private Button btnStart, btnClear;
     private TextView tvStatus, tvInfo;
     private CheckBox cbVib, cbBeep, cbGps;
     private MapView map;
@@ -161,6 +161,19 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         etCgi.setPadding(px(8), px(6), px(8), px(6));
         etCgi.setText(sp.getString("cgi", ""));
         r1.addView(etCgi, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        btnClear = smallBtn("✕");
+        btnClear.setTextSize(16);
+        btnClear.setOnClickListener(v -> {
+            etCgi.setText("");
+            sp.edit().putString("cgi", "").apply();
+            etCgi.requestFocus();
+            android.view.inputmethod.InputMethodManager im =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (im != null) im.showSoftInput(etCgi, 0);
+        });
+        LinearLayout.LayoutParams lpC = new LinearLayout.LayoutParams(px(40), px(44));
+        lpC.leftMargin = px(4);
+        r1.addView(btnClear, lpC);
         btnStart = new Button(this);
         btnStart.setTextSize(14);
         btnStart.setTypeface(Typeface.DEFAULT_BOLD);
@@ -598,6 +611,8 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         btnStart.setText(run ? "DỪNG" : "BẮT ĐẦU ĐO");
         btnStart.setBackground(round(run ? 0xFFDC2626 : 0xFF0F3D5E, 0));
         etCgi.setEnabled(!run);
+        btnClear.setEnabled(!run);
+        btnClear.setAlpha(run ? 0.4f : 1f);
         spNet.setEnabled(!run);
         if (run) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
