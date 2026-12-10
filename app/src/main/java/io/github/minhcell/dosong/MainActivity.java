@@ -50,7 +50,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity implements MeasureService.Listener {
 
-    private static final int REQ_PERM = 1, REQ_KML = 11, REQ_CSV = 12;
+    private static final int REQ_PERM = 1, REQ_PERM_CELL = 2, REQ_KML = 11, REQ_CSV = 12;
 
     private SharedPreferences sp;
     private EditText etCgi;
@@ -128,11 +128,15 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         r0.setOrientation(LinearLayout.HORIZONTAL);
         r0.setGravity(Gravity.CENTER_VERTICAL);
         r0.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        Button myCell = smallBtn("📶 Cell máy");
+        myCell.setOnClickListener(v -> showMyCell());
+        LinearLayout.LayoutParams lpMy = new LinearLayout.LayoutParams(-2, px(34));
+        lpMy.rightMargin = px(6);
+        r0.addView(myCell, lpMy);
         TextView lbNet = new TextView(this);
         lbNet.setText("Nhà mạng ");
         lbNet.setTextSize(13);
         lbNet.setTextColor(0xFF243141);
-        r0.addView(lbNet);
         spNet = new Spinner(this);
         ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, NET_NAMES);
         ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -377,6 +381,95 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                 .setNegativeButton("Đóng", null).show();
     }
 
+    // ---------------- Cell máy: hiện CGI cell đang phục vụ ----------------
+
+    private void showMyCell() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            List<String> need = new ArrayList<>();
+            need.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            need.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+            if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED)
+                need.add(Manifest.permission.READ_PHONE_STATE);
+            requestPermissions(need.toArray(new String[0]), REQ_PERM_CELL);
+            return;
+        }
+        // đang đo: dùng số liệu mới nhất của dịch vụ
+        if (MeasureService.Live.running && !MeasureService.Live.cells.isEmpty()) {
+            showCellDialog(MeasureService.Live.cells);
+            return;
+        }
+        android.telephony.TelephonyManager tm = (android.telephony.TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE);
+        if (tm == null) { Toast.makeText(this, "Máy không có chức năng điện thoại", Toast.LENGTH_SHORT).show(); return; }
+        Toast.makeText(this, "Đang đọc cell…", Toast.LENGTH_SHORT).show();
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                tm.requestCellInfoUpdate(getMainExecutor(), new android.telephony.TelephonyManager.CellInfoCallback() {
+                    @Override public void onCellInfo(List<android.telephony.CellInfo> list) { showCellDialog(CellSnap.fromList(list)); }
+                    @Override public void onError(int code, Throwable t) {
+                        try { showCellDialog(CellSnap.fromList(tm.getAllCellInfo())); } catch (SecurityException e) { showCellDialog(new ArrayList<>()); }
+                    }
+                });
+            } else {
+                showCellDialog(CellSnap.fromList(tm.getAllCellInfo()));
+            }
+        } catch (SecurityException e) {
+            Toast.makeText(this, "Thiếu quyền Vị trí", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showCellDialog(List<CellSnap> cells) {
+        if (isFinishing()) return;
+        List<CellSnap> reg = new ArrayList<>();
+        for (CellSnap c : cells) if (c.registered && c.ci >= 0) reg.add(c);
+        if (reg.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("Cell của máy")
+                    .setMessage("Chưa đọc được cell đang phục vụ.\nKiểm tra SIM, bật Vị trí (GPS) rồi thử lại.")
+                    .setPositiveButton("Đóng", null).show();
+            return;
+        }
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < reg.size(); i++) {
+            CellSnap c = reg.get(i);
+            if (reg.size() > 1) b.append("SIM ").append(i + 1).append(": ");
+            b.append(CellSnap.netName(c.mnc)).append(" • ")
+                    .append(i == 0 && MeasureService.Live.running ? MeasureService.Live.netLabel : NetType.label(c, cells)).append('\n');
+            b.append("CGI: ").append(c.cgi()).append('\n');
+            b.append(c.display()).append('\n');
+            if (c.pci >= 0) b.append(pciName(c.tech)).append(' ').append(c.pci).append("   ");
+            if (c.arfcn >= 0) b.append(arfcnName(c.tech)).append(' ').append(c.arfcn);
+            b.append('\n').append(c.signalText());
+            if (i < reg.size() - 1) b.append("\n\n");
+        }
+        final CellSnap c0 = reg.get(0);
+        AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle("Cell của máy").setMessage(b);
+        if (!MeasureService.Live.running) {
+            if (c0.isLte()) {
+                d.setPositiveButton("Đo cả trạm (eNB)", (x, w) -> useCell(c0, c0.lac + "-" + (c0.ci >> 8)));
+                d.setNeutralButton("Đo đúng cell", (x, w) -> useCell(c0, c0.lac + "-" + c0.ci));
+            } else {
+                d.setPositiveButton("Đo cell này", (x, w) -> useCell(c0, c0.lac + "-" + c0.ci));
+            }
+            d.setNegativeButton("Đóng", null);
+        } else {
+            d.setPositiveButton("Đóng", null);
+            d.setNeutralButton("Sao chép CGI", (x, w) -> copyText(c0.cgi()));
+        }
+        d.show();
+    }
+
+    private void useCell(CellSnap c, String text) {
+        for (int i = 0; i < NET_MNC.length; i++) if (NET_MNC[i] == c.mnc) { spNet.setSelection(i); break; }
+        etCgi.setText(text);
+        sp.edit().putString("cgi", text).putInt("mnc", c.mnc).apply();
+        Toast.makeText(this, "Đã nhập " + text + " (" + CellSnap.netName(c.mnc) + "). Bấm BẮT ĐẦU ĐO.", Toast.LENGTH_LONG).show();
+    }
+
+    private void copyText(String t) {
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("CGI", t));
+        Toast.makeText(this, "Đã sao chép " + t, Toast.LENGTH_SHORT).show();
+    }
+
     private void showPoint(TrackStore.Seg sg, TrackStore.Pt p) {
         SimpleDateFormat f = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US);
         StringBuilder b = new StringBuilder();
@@ -510,6 +603,11 @@ public class MainActivity extends Activity implements MeasureService.Listener {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         super.onRequestPermissionsResult(req, perms, res);
+        if (req == REQ_PERM_CELL) {
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) showMyCell();
+            else Toast.makeText(this, "Cần quyền Vị trí chính xác để đọc cell của máy", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (req != REQ_PERM) return;
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) startMeasure();
         else new AlertDialog.Builder(this).setTitle("Cần quyền vị trí")
