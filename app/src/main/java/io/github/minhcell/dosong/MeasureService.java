@@ -316,12 +316,12 @@ public class MeasureService extends Service {
     }
 
     /** Nhịp rung trong vùng theo tín hiệu: mạnh rung dày, trung bình thưa hơn, yếu thưa nhất. */
-    private static long pulseGap(CellSnap c) {
+    private long pulseGap(CellSnap c) {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         switch (CellSnap.level(c.tech, c.dbm)) {
-            case 0: return 2000;   // mạnh
-            case 1: return 5000;   // trung bình
-            case 2: return 10000;  // yếu
-            default: return 10000; // không đọc được sóng
+            case 0: return sp.getInt("gapS", 2) * 1000L;   // mạnh
+            case 1: return sp.getInt("gapM", 5) * 1000L;   // trung bình
+            default: return sp.getInt("gapW", 10) * 1000L; // yếu / không đọc được sóng
         }
     }
 

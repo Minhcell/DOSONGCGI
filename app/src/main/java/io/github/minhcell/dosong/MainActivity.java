@@ -321,8 +321,10 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         r2.addView(cbGps);
         View sp1 = new View(this);
         r2.addView(sp1, new LinearLayout.LayoutParams(0, 1, 1));
-        Button help = smallBtn(" ? ");
-        help.setOnClickListener(v -> showHelp());
+        Button help = smallBtn(" ⚙ ");
+        help.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setItems(new String[]{"Chỉnh nhịp rung", "Hướng dẫn"}, (d, w) -> { if (w == 0) showPulseSettings(); else showHelp(); })
+                .show());
         r2.addView(help, new LinearLayout.LayoutParams(-2, px(32)));
         root.addView(r2);
 
@@ -656,6 +658,59 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                 .setView(sv).setPositiveButton("Đóng", null).show();
     }
 
+    /** Tự chỉnh nhịp rung nhắc khi trong vùng theo từng mức sóng (giây). */
+    private void showPulseSettings() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(20), px(8), px(20), 0);
+        String[] names = {"Sóng MẠNH (xanh)", "Sóng TRUNG BÌNH (đỏ)", "Sóng YẾU (vàng)"};
+        String[] keys = {"gapS", "gapM", "gapW"};
+        int[] def = {2, 5, 10};
+        EditText[] ed = new EditText[3];
+        for (int i = 0; i < 3; i++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView l = new TextView(this);
+            l.setText(names[i]);
+            l.setTextSize(14);
+            row.addView(l, new LinearLayout.LayoutParams(0, -2, 1));
+            ed[i] = new EditText(this);
+            ed[i].setInputType(InputType.TYPE_CLASS_NUMBER);
+            ed[i].setText(String.valueOf(sp.getInt(keys[i], def[i])));
+            ed[i].setGravity(Gravity.CENTER);
+            ed[i].setSelectAllOnFocus(true);
+            row.addView(ed[i], new LinearLayout.LayoutParams(px(64), -2));
+            TextView u = new TextView(this);
+            u.setText(" giây/lần");
+            u.setTextSize(13);
+            row.addView(u);
+            box.addView(row);
+        }
+        TextView note = new TextView(this);
+        note.setText("Số càng nhỏ rung càng dày. Từ 1 đến 60 giây. Áp dụng ngay, kể cả đang đo.");
+        note.setTextSize(12);
+        note.setTextColor(0xFF6B7280);
+        note.setPadding(0, px(8), 0, 0);
+        box.addView(note);
+        new AlertDialog.Builder(this).setTitle("Nhịp rung khi trong vùng").setView(box)
+                .setPositiveButton("Lưu", (d, w) -> {
+                    SharedPreferences.Editor e = sp.edit();
+                    for (int i = 0; i < 3; i++) {
+                        int v;
+                        try { v = Integer.parseInt(ed[i].getText().toString().trim()); } catch (Exception x) { v = def[i]; }
+                        e.putInt(keys[i], Math.max(1, Math.min(60, v)));
+                    }
+                    e.apply();
+                    Toast.makeText(this, "Đã lưu nhịp rung: " + sp.getInt("gapS", 2) + "s / " + sp.getInt("gapM", 5) + "s / " + sp.getInt("gapW", 10) + "s", Toast.LENGTH_LONG).show();
+                })
+                .setNeutralButton("Mặc định", (d, w) -> {
+                    sp.edit().putInt("gapS", 2).putInt("gapM", 5).putInt("gapW", 10).apply();
+                    Toast.makeText(this, "Đã đặt lại 2s / 5s / 10s", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Hủy", null).show();
+    }
+
     private void showHelp() {
         new AlertDialog.Builder(this).setTitle("Cách dùng")
                 .setMessage("1. Chọn nhà mạng, rồi nhập LAC-Cell cần đo, mỗi dòng 1 cell. VD 65002-564365 (Cell là eNB ID hoặc ECI đều được). Dấu ngăn cách tùy ý (-  .  /  khoảng trắng).\n\nCác dạng khác vẫn nhận:\n"
@@ -665,7 +720,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                         + "• 12345-678901 : LAC/TAC-CI (theo nhà mạng đã chọn)\n"
                         + "• 678901 : chỉ CI/ECI\n\n"
                         + "2. Bấm BẮT ĐẦU ĐO. App đọc cell đang phục vụ mỗi giây.\n\n"
-                        + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO. Rung nhắc theo sóng: mạnh 2 giây/lần, trung bình 5 giây/lần, yếu 10 giây/lần. Màu theo tín hiệu: XANH = mạnh, ĐỎ = trung bình, VÀNG = yếu (4G RSRP: mạnh ≥ -95, trung bình -96 đến -105, yếu < -105 dBm; 3G RSCP: ≥ -85 / -86 đến -95 / < -95; 2G: ≥ -81 / -82 đến -91 / < -91).\n\n"
+                        + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO. Rung nhắc theo sóng: mạnh rung dày, trung bình thưa hơn, yếu thưa nhất (mặc định 2s / 5s / 10s, chỉnh ở nút ⚙ → Chỉnh nhịp rung). Màu theo tín hiệu: XANH = mạnh, ĐỎ = trung bình, VÀNG = yếu (4G RSRP: mạnh ≥ -95, trung bình -96 đến -105, yếu < -105 dBm; 3G RSCP: ≥ -85 / -86 đến -95 / < -95; 2G: ≥ -81 / -82 đến -91 / < -91).\n\n"
                         + "4. Khi ra khỏi vùng (không trùng liên tục " + Math.max(1, sp.getInt("exitDelay", 3)) + " giây): máy rung kiểu khác, báo CGI không còn trùng khoảng 3 giây rồi tự tắt. Đường đi ngoài vùng tô xám. Quay lại vùng thì báo và đo tiếp như ban đầu.\n\n"
                         + "App ghi liên tục cho đến khi bấm DỪNG.\n\n"
                         + "Lọc GPS: khi đứng yên giữ chấm vị trí cố định, không nhảy do nhiễu GPS (hay gặp trong nhà, gần nhà cao tầng). Tắt nếu muốn dùng vị trí GPS gốc. Không ảnh hưởng số liệu sóng.\n\n"
