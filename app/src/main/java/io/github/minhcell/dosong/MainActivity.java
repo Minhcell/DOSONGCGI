@@ -292,7 +292,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         switch (k) {
             case 0: showLog(); break;
             case 1:
-                if (st.pointCount() == 0) { Toast.makeText(this, "Chưa có dữ liệu đường đi", Toast.LENGTH_SHORT).show(); return; }
+                if (st.matchedCount() == 0) { Toast.makeText(this, "Chưa có điểm trùng cell để xuất", Toast.LENGTH_SHORT).show(); return; }
                 new AlertDialog.Builder(this).setTitle("Xuất KML")
                         .setItems(new String[]{"Mở bằng Google Earth", "Lưu file KML vào máy"}, (d, w) -> {
                             if (w == 0) openEarth(); else saveDoc(1);
@@ -309,7 +309,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
 
     private void saveDoc(int k) {
         TrackStore st = TrackStore.get(this);
-        if (st.pointCount() == 0) { Toast.makeText(this, "Chưa có dữ liệu đường đi", Toast.LENGTH_SHORT).show(); return; }
+        if (st.matchedCount() == 0) { Toast.makeText(this, "Chưa có điểm trùng cell để xuất", Toast.LENGTH_SHORT).show(); return; }
         {
                 String stamp = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date());
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);

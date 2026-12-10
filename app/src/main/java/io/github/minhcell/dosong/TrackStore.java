@@ -25,6 +25,7 @@ public class TrackStore {
         public int dbm = Integer.MIN_VALUE, q2 = Integer.MIN_VALUE, q3 = Integer.MIN_VALUE;
         public int pci = -1, arfcn = -1;
         public String tech = "", cgi = "";
+        public boolean match = true;   // cell phục vụ trùng CGI tại điểm này
     }
 
     public static class Seg {
@@ -100,7 +101,7 @@ public class TrackStore {
         if (s == null) return;
         s.pts.add(p);
         append("P," + s.id + "," + p.t + "," + p.lat + "," + p.lon + "," + p.acc + "," + p.speed + ","
-                + p.dbm + "," + p.q2 + "," + p.q3 + "," + p.pci + "," + p.arfcn + "," + clean(p.tech) + "," + clean(p.cgi));
+                + p.dbm + "," + p.q2 + "," + p.q3 + "," + p.pci + "," + p.arfcn + "," + clean(p.tech) + "," + clean(p.cgi) + "," + (p.match ? 1 : 0));
     }
 
     public void endSeg(String exitCell, long t) {
@@ -119,6 +120,20 @@ public class TrackStore {
         zoneNo = 0;
         //noinspection ResultOfMethodCallIgnored
         file.delete();
+    }
+
+    /** Các điểm trùng cell của một đoạn (chỉ đoạn trong vùng). */
+    public static List<Pt> matched(Seg s) {
+        List<Pt> out = new ArrayList<>();
+        if (!s.isZone()) return out;
+        for (Pt p : s.pts) if (p.match) out.add(p);
+        return out;
+    }
+
+    public int matchedCount() {
+        int n = 0;
+        for (Seg s : segs) n += matched(s).size();
+        return n;
     }
 
     public int zoneCount() {
@@ -167,6 +182,7 @@ public class TrackStore {
                         p.arfcn = Integer.parseInt(a[11]);
                         p.tech = a[12];
                         p.cgi = a[13];
+                        p.match = a.length >= 15 ? "1".equals(a[14]) : cur.isZone();
                         cur.pts.add(p);
                     } else if (a[0].equals("E") && a.length >= 4 && cur != null) {
                         cur.end = Long.parseLong(a[2]);
@@ -194,10 +210,10 @@ public class TrackStore {
 
     public String toCsv() {
         StringBuilder b = new StringBuilder("﻿");
-        b.append("Trong vung,Doan,CGI do,Thoi gian,Vi do,Kinh do,Sai so (m),Toc do (km/h),Cong nghe,CGI phuc vu,PCI/PSC,ARFCN,Song (dBm),RSRQ/EcNo,SINR\n");
+        b.append("Doan,CGI do,Thoi gian,Vi do,Kinh do,Sai so (m),Toc do (km/h),Cong nghe,CGI phuc vu,PCI/PSC,ARFCN,Song (dBm),RSRQ/EcNo,SINR\n");
         for (Seg s : segs) {
-            for (Pt p : s.pts) {
-                b.append(s.isZone() ? "Co" : "Khong").append(',').append(s.isZone() ? String.valueOf(s.no) : "").append(',')
+            for (Pt p : matched(s)) {
+                b.append(s.no).append(',')
                         .append(s.target).append(',').append(time(p.t)).append(',')
                         .append(String.format(Locale.US, "%.6f", p.lat)).append(',')
                         .append(String.format(Locale.US, "%.6f", p.lon)).append(',')
@@ -227,7 +243,7 @@ public class TrackStore {
     public String toKml() {
         StringBuilder b = new StringBuilder();
         b.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document>\n");
-        b.append("<name>Đo sóng CGI ").append(time(System.currentTimeMillis())).append("</name>\n<open>1</open>\n");
+        b.append("<name>Đo sóng CGI - điểm trùng cell ").append(time(System.currentTimeMillis())).append("</name>\n<open>1</open>\n");
         for (int lv = -1; lv <= 3; lv++) {
             String c = kmlColor(CellSnap.levelColor(lv));
             b.append("<Style id=\"l").append(lv + 1).append("\"><LineStyle><color>").append(c)
@@ -242,42 +258,34 @@ public class TrackStore {
         // 1. đường đi trong vùng (màu theo mức sóng)
         b.append("<Folder><name>Đường đi trong vùng (màu theo sóng)</name><open>1</open>\n");
         for (Seg s : segs) {
-            if (!s.isZone() || s.pts.size() < 2) continue;
+            List<Pt> pts = matched(s);
+            if (pts.size() < 2) continue;
             String nm = "Đoạn " + s.no + " - " + esc(s.target);
             int i = 0;
-            while (i < s.pts.size() - 1) {
-                int lv = CellSnap.level(s.pts.get(i + 1).tech, s.pts.get(i + 1).dbm);
+            while (i < pts.size() - 1) {
+                int lv = CellSnap.level(pts.get(i + 1).tech, pts.get(i + 1).dbm);
                 StringBuilder coords = new StringBuilder();
-                coords.append(s.pts.get(i).lon).append(',').append(s.pts.get(i).lat).append(",0 ");
+                coords.append(pts.get(i).lon).append(',').append(pts.get(i).lat).append(",0 ");
                 int j = i + 1;
-                while (j < s.pts.size() && CellSnap.level(s.pts.get(j).tech, s.pts.get(j).dbm) == lv) {
-                    coords.append(s.pts.get(j).lon).append(',').append(s.pts.get(j).lat).append(",0 ");
+                while (j < pts.size() && CellSnap.level(pts.get(j).tech, pts.get(j).dbm) == lv) {
+                    coords.append(pts.get(j).lon).append(',').append(pts.get(j).lat).append(",0 ");
                     j++;
                 }
                 b.append("<Placemark><name>").append(nm).append("</name><styleUrl>#l").append(lv + 1)
                         .append("</styleUrl><LineString><tessellate>1</tessellate><coordinates>")
                         .append(coords).append("</coordinates></LineString></Placemark>\n");
                 i = j - 1;
-                if (j >= s.pts.size()) break;
+                if (j >= pts.size()) break;
             }
         }
         b.append("</Folder>\n");
 
-        // 2. đường đi ngoài vùng (xám)
-        StringBuilder outLines = new StringBuilder();
-        for (Seg s : segs) {
-            if (s.isZone() || s.pts.size() < 2) continue;
-            outLines.append("<Placemark><name>Ngoài vùng</name><styleUrl>#out</styleUrl><LineString><tessellate>1</tessellate><coordinates>");
-            for (Pt p : s.pts) outLines.append(p.lon).append(',').append(p.lat).append(",0 ");
-            outLines.append("</coordinates></LineString></Placemark>\n");
-        }
-        if (outLines.length() > 0) b.append("<Folder><name>Đường đi ngoài vùng</name>\n").append(outLines).append("</Folder>\n");
-
         // 3. điểm vào / ra vùng
         b.append("<Folder><name>Điểm vào / ra vùng</name>\n");
         for (Seg s : segs) {
-            if (!s.isZone() || s.pts.isEmpty()) continue;
-            Pt f = s.pts.get(0), l = s.pts.get(s.pts.size() - 1);
+            List<Pt> mp = matched(s);
+            if (mp.isEmpty()) continue;
+            Pt f = mp.get(0), l = mp.get(mp.size() - 1);
             b.append("<Placemark><name>V").append(s.no).append("</name><styleUrl>#vao</styleUrl><description>Vào vùng ")
                     .append(time(s.start)).append(" | ").append(esc(s.target)).append("</description><Point><coordinates>")
                     .append(f.lon).append(',').append(f.lat).append(",0</coordinates></Point></Placemark>\n");
@@ -292,8 +300,7 @@ public class TrackStore {
         // 4. từng điểm đo (ẩn sẵn, tick để xem)
         b.append("<Folder><name>Điểm đo chi tiết (tick để xem)</name><visibility>0</visibility>\n");
         for (Seg s : segs) {
-            if (!s.isZone()) continue;
-            for (Pt p : s.pts) {
+            for (Pt p : matched(s)) {
                 int lv = CellSnap.level(p.tech, p.dbm);
                 b.append("<Placemark><visibility>0</visibility><styleUrl>#l").append(lv + 1).append("</styleUrl><description>")
                         .append(time(p.t)).append(" | ").append(p.tech).append(' ').append(esc(p.cgi))

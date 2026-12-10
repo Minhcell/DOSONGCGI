@@ -278,7 +278,7 @@ public class MeasureService extends Service {
                 lastPulse = now;
             }
             Live.matchedCell = hit;
-            record(hit, now);
+            record(hit, now, true);
             updateRunNotif("TRONG VÙNG • " + Live.netLabel + " • " + Live.matchedTarget + " • " + hit.signalText());
         } else {
             if (Live.inZone) {
@@ -303,19 +303,19 @@ public class MeasureService extends Service {
             if (Live.inZone) { // đang chờ xác nhận ra vùng: vẫn ghi để không đứt quãng
                 CellSnap sv = null;
                 for (CellSnap c : snaps) if (c.registered) { sv = c; break; }
-                record(sv, now);
+                record(sv, now, false);
             }
             if (!Live.inZone) {
                 CellSnap serving = null;
                 for (CellSnap c : snaps) if (c.registered) { serving = c; break; }
-                record(serving, now);
+                record(serving, now, false);
                 updateRunNotif("Ngoài vùng • " + Live.netLabel + " • " + (serving == null ? "chưa đọc được cell" : serving.shortText() + " " + serving.signalText()));
             }
         }
         fire();
     }
 
-    private void record(CellSnap c, long now) {
+    private void record(CellSnap c, long now, boolean match) {
         Location l = Live.loc;
         if (l == null) return;
         TrackStore st = TrackStore.get(this);
@@ -335,6 +335,7 @@ public class MeasureService extends Service {
         p.lon = l.getLongitude();
         p.acc = l.hasAccuracy() ? l.getAccuracy() : 0;
         p.speed = l.hasSpeed() ? l.getSpeed() : 0;
+        p.match = match;
         if (c != null) {
             p.dbm = c.dbm; p.q2 = c.q2; p.q3 = c.q3;
             p.pci = c.pci; p.arfcn = c.arfcn;
