@@ -665,7 +665,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                         + "• 12345-678901 : LAC/TAC-CI (theo nhà mạng đã chọn)\n"
                         + "• 678901 : chỉ CI/ECI\n\n"
                         + "2. Bấm BẮT ĐẦU ĐO. App đọc cell đang phục vụ mỗi giây.\n\n"
-                        + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO. Màu theo tín hiệu: XANH = mạnh, ĐỎ = trung bình, VÀNG = yếu (4G RSRP: mạnh ≥ -95, trung bình -96 đến -105, yếu < -105 dBm; 3G RSCP: ≥ -85 / -86 đến -95 / < -95; 2G: ≥ -81 / -82 đến -91 / < -91).\n\n"
+                        + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO. Rung nhắc theo sóng: mạnh 2 giây/lần, trung bình 5 giây/lần, yếu 10 giây/lần. Màu theo tín hiệu: XANH = mạnh, ĐỎ = trung bình, VÀNG = yếu (4G RSRP: mạnh ≥ -95, trung bình -96 đến -105, yếu < -105 dBm; 3G RSCP: ≥ -85 / -86 đến -95 / < -95; 2G: ≥ -81 / -82 đến -91 / < -91).\n\n"
                         + "4. Khi ra khỏi vùng (không trùng liên tục " + Math.max(1, sp.getInt("exitDelay", 3)) + " giây): máy rung kiểu khác, báo CGI không còn trùng khoảng 3 giây rồi tự tắt. Đường đi ngoài vùng tô xám. Quay lại vùng thì báo và đo tiếp như ban đầu.\n\n"
                         + "App ghi liên tục cho đến khi bấm DỪNG.\n\n"
                         + "Lọc GPS: khi đứng yên giữ chấm vị trí cố định, không nhảy do nhiễu GPS (hay gặp trong nhà, gần nhà cao tầng). Tắt nếu muốn dùng vị trí GPS gốc. Không ảnh hưởng số liệu sóng.\n\n"

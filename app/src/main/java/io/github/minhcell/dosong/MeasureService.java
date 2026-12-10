@@ -273,7 +273,7 @@ public class MeasureService extends Service {
                 if (beep && tone != null) tone.startTone(ToneGenerator.TONE_PROP_ACK, 300);
                 alert("ĐANG TRONG VÙNG ĐO", "Trùng " + Live.matchedTarget + " • " + Live.netLabel + " " + hit.signalText());
                 lastPulse = now;
-            } else if (vibrateContinuous && now - lastPulse >= 10000) {
+            } else if (vibrateContinuous && now - lastPulse >= pulseGap(hit)) {
                 vibrate(new long[]{0, 250}, false);
                 lastPulse = now;
             }
@@ -313,6 +313,16 @@ public class MeasureService extends Service {
             }
         }
         fire();
+    }
+
+    /** Nhịp rung trong vùng theo tín hiệu: mạnh rung dày, trung bình thưa hơn, yếu thưa nhất. */
+    private static long pulseGap(CellSnap c) {
+        switch (CellSnap.level(c.tech, c.dbm)) {
+            case 0: return 2000;   // mạnh
+            case 1: return 5000;   // trung bình
+            case 2: return 10000;  // yếu
+            default: return 10000; // không đọc được sóng
+        }
     }
 
     private void record(CellSnap c, long now, boolean match) {
