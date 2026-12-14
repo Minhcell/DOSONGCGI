@@ -34,8 +34,12 @@ public class NetType {
     }
 
     /** Nhãn đầy đủ cho cell đang phục vụ, có xét 5G NSA / 4G+ / H+. */
-    public static String label(CellSnap serving, List<CellSnap> all) {
+    public static String label(CellSnap serving, List<CellSnap> all) { return label(serving, all, true); }
+
+    /** applyOverride: chỉ SIM đang dùng dữ liệu mới áp nhãn 5G NSA / 4G+ / H+ do hệ thống báo. */
+    public static String label(CellSnap serving, List<CellSnap> all, boolean applyOverride) {
         if (serving == null) return "Không có sóng";
+        if (!applyOverride) return labelOf(serving.tech);
         switch (serving.tech) {
             case "NR":
                 return "5G SA (NR)";

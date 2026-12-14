@@ -54,7 +54,8 @@ public class MainActivity extends Activity implements MeasureService.Listener {
 
     private SharedPreferences sp;
     private EditText etCgi;
-    private Spinner spNet;
+    private Spinner spNet, spSim;
+    private static final String[] SIM_NAMES = {"2 SIM", "SIM 1", "SIM 2"};
     private static final String[] NET_NAMES = {"Viettel", "MobiFone", "VinaPhone", "Vietnamobile", "Gmobile", "Mọi nhà mạng"};
     private static final int[] NET_MNC = {4, 1, 2, 5, 7, -1};
     private Button btnStart, btnClear;
@@ -227,13 +228,15 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         TextView title = new TextView(this);
         title.setText("ĐO SÓNG CGI");
         title.setTextColor(0xFF0F3D5E);
-        title.setTextSize(16);
+        title.setTextSize(14);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout r0 = new LinearLayout(this);
         r0.setOrientation(LinearLayout.HORIZONTAL);
         r0.setGravity(Gravity.CENTER_VERTICAL);
         r0.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        Button myCell = smallBtn("📶 Cell máy");
+        Button myCell = smallBtn("📶 Cell");
         myCell.setOnClickListener(v -> showMyCell());
         LinearLayout.LayoutParams lpMy = new LinearLayout.LayoutParams(-2, px(34));
         lpMy.rightMargin = px(6);
@@ -253,6 +256,25 @@ public class MainActivity extends Activity implements MeasureService.Listener {
             @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { sp.edit().putInt("mnc", NET_MNC[pos]).apply(); }
             @Override public void onNothingSelected(AdapterView<?> p) { }
         });
+        // chọn SIM đo: cả 2 / SIM 1 / SIM 2
+        spSim = new Spinner(this);
+        ArrayAdapter<String> adSim = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, SIM_NAMES);
+        adSim.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spSim.setAdapter(adSim);
+        spSim.setBackground(round(0xFFE6E9EC, 0xFFCDD4DA));
+        spSim.setSelection(Math.max(0, Math.min(2, sp.getInt("simSel", 0))));
+        spSim.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                if (sp.getInt("simSel", 0) != pos) {
+                    sp.edit().putInt("simSel", pos).apply();
+                    Toast.makeText(MainActivity.this, pos == 0 ? "Đo cả 2 SIM" : "Chỉ đo SIM " + pos, Toast.LENGTH_SHORT).show();
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> p) { }
+        });
+        LinearLayout.LayoutParams lpSim = new LinearLayout.LayoutParams(-2, px(36));
+        lpSim.rightMargin = px(4);
+        r0.addView(spSim, lpSim);
         r0.addView(spNet, new LinearLayout.LayoutParams(-2, px(36)));
         root.addView(r0, new LinearLayout.LayoutParams(-1, -2));
 
@@ -372,16 +394,16 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         lpMe.setMargins(px(6), px(6), px(6), px(6));
         fr.addView(me, lpMe);
         TextView legend = new TextView(this);
-        legend.setText(" ■ Mạnh  ■ Trung bình  ■ Yếu  ━ Ngoài vùng  ● Vào  ● Ra ");
+        legend.setText(" ■ Mạnh  ■ Trung bình  ■ Yếu  ━ Ngoài vùng  ● Vào  ● Ra  ▬ viền: SIM 2 ");
         legend.setTextSize(10);
         legend.setBackgroundColor(0xCCFFFFFF);
         android.text.SpannableString ss = new android.text.SpannableString(legend.getText());
-        int[] cols = {CellSnap.levelColor(0), CellSnap.levelColor(1), CellSnap.levelColor(2), 0xFF9CA3AF, 0xFF2563EB, 0xFFDC2626};
+        int[] cols = {CellSnap.levelColor(0), CellSnap.levelColor(1), CellSnap.levelColor(2), 0xFF9CA3AF, 0xFF2563EB, 0xFFDC2626, 0xFF2563EB};
         String s = legend.getText().toString();
         int ci = 0;
         for (int idx = 0; idx < s.length() && ci < cols.length; idx++) {
             char ch = s.charAt(idx);
-            if (ch == '■' || ch == '━' || ch == '●') {
+            if (ch == '■' || ch == '━' || ch == '●' || ch == '▬') {
                 ss.setSpan(new android.text.style.ForegroundColorSpan(cols[ci++]), idx, idx + 1, 0);
             }
         }
@@ -526,46 +548,86 @@ public class MainActivity extends Activity implements MeasureService.Listener {
 
     private void showCellDialog(List<CellSnap> cells) {
         if (isFinishing()) return;
+        if (!MeasureService.Live.running) {
+            try {
+                SimMap.assign(this, (android.telephony.TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE), cells);
+            } catch (Exception ignored) { }
+        }
         List<CellSnap> reg = new ArrayList<>();
         for (CellSnap c : cells) if (c.registered && c.ci >= 0) reg.add(c);
+        java.util.Collections.sort(reg, (a, b2) -> (a.sim == 0 ? 9 : a.sim) - (b2.sim == 0 ? 9 : b2.sim));
         if (reg.isEmpty()) {
             new AlertDialog.Builder(this).setTitle("Cell của máy")
                     .setMessage("Chưa đọc được cell đang phục vụ.\nKiểm tra SIM, bật Vị trí (GPS) rồi thử lại.")
                     .setPositiveButton("Đóng", null).show();
             return;
         }
-        StringBuilder b = new StringBuilder();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(20), px(8), px(20), px(4));
+        final AlertDialog[] dlg = new AlertDialog[1];
+        boolean run = MeasureService.Live.running;
+        int dataSlot = SimMap.dataSlot(this);
         for (int i = 0; i < reg.size(); i++) {
-            CellSnap c = reg.get(i);
-            if (reg.size() > 1) b.append("SIM ").append(i + 1).append(": ");
-            b.append(CellSnap.netName(c.mnc)).append(" • ")
-                    .append(i == 0 && MeasureService.Live.running ? MeasureService.Live.netLabel : NetType.label(c, cells)).append('\n');
+            final CellSnap c = reg.get(i);
+            TextView head = new TextView(this);
+            String carrier = c.sim > 0 ? SimMap.carrierOf(this, c.sim) : "";
+            head.setText((c.sim > 0 ? "SIM " + c.sim : "SIM ?") + " • " + (carrier.isEmpty() ? CellSnap.netName(c.mnc) : carrier));
+            head.setTextSize(15);
+            head.setTypeface(Typeface.DEFAULT_BOLD);
+            head.setTextColor(c.sim == 2 ? 0xFF2563EB : 0xFF0F3D5E);
+            if (i > 0) head.setPadding(0, px(14), 0, 0);
+            box.addView(head);
+            StringBuilder b = new StringBuilder();
+            b.append(NetType.label(c, cells, dataSlot == 0 || dataSlot == c.sim)).append('\n');
             b.append("CGI: ").append(c.cgi()).append('\n');
             b.append(c.display()).append('\n');
             if (c.pci >= 0) b.append(pciName(c.tech)).append(' ').append(c.pci).append("   ");
             if (c.arfcn >= 0) b.append(arfcnName(c.tech)).append(' ').append(c.arfcn);
             b.append('\n').append(c.signalText());
-            if (i < reg.size() - 1) b.append("\n\n");
-        }
-        final CellSnap c0 = reg.get(0);
-        AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle("Cell của máy").setMessage(b);
-        if (!MeasureService.Live.running) {
-            if (c0.isLte()) {
-                d.setPositiveButton("Đo cả trạm (eNB)", (x, w) -> useCell(c0, c0.lac + "-" + (c0.ci >> 8)));
-                d.setNeutralButton("Đo đúng cell", (x, w) -> useCell(c0, c0.lac + "-" + c0.ci));
+            TextView tv = new TextView(this);
+            tv.setText(b);
+            tv.setTextSize(13);
+            tv.setTextIsSelectable(true);
+            box.addView(tv);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, px(4), 0, 0);
+            if (!run) {
+                if (c.isLte()) {
+                    Button b1 = smallBtn("Đo cả trạm (eNB)");
+                    b1.setOnClickListener(v -> { useCell(c, c.lac + "-" + (c.ci >> 8)); dlg[0].dismiss(); });
+                    Button b2 = smallBtn("Đo đúng cell");
+                    b2.setOnClickListener(v -> { useCell(c, c.lac + "-" + c.ci); dlg[0].dismiss(); });
+                    row.addView(b1, new LinearLayout.LayoutParams(0, px(38), 1));
+                    LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, px(38), 1);
+                    lp2.leftMargin = px(6);
+                    row.addView(b2, lp2);
+                } else {
+                    Button b1 = smallBtn("Đo cell này");
+                    b1.setOnClickListener(v -> { useCell(c, c.lac + "-" + c.ci); dlg[0].dismiss(); });
+                    row.addView(b1, new LinearLayout.LayoutParams(-1, px(38)));
+                }
             } else {
-                d.setPositiveButton("Đo cell này", (x, w) -> useCell(c0, c0.lac + "-" + c0.ci));
+                Button b1 = smallBtn("Sao chép CGI");
+                b1.setOnClickListener(v -> copyText(c.cgi()));
+                row.addView(b1, new LinearLayout.LayoutParams(-1, px(38)));
             }
-            d.setNegativeButton("Đóng", null);
-        } else {
-            d.setPositiveButton("Đóng", null);
-            d.setNeutralButton("Sao chép CGI", (x, w) -> copyText(c0.cgi()));
+            box.addView(row);
         }
-        d.show();
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        dlg[0] = new AlertDialog.Builder(this).setTitle("Cell của máy").setView(sv).setPositiveButton("Đóng", null).create();
+        dlg[0].show();
     }
 
     private void useCell(CellSnap c, String text) {
         for (int i = 0; i < NET_MNC.length; i++) if (NET_MNC[i] == c.mnc) { spNet.setSelection(i); break; }
+        // đang chọn 1 SIM thì chuyển sang đúng SIM của cell vừa chọn
+        if (sp.getInt("simSel", 0) != 0 && c.sim >= 1 && c.sim <= 2) {
+            sp.edit().putInt("simSel", c.sim).apply();
+            spSim.setSelection(c.sim);
+        }
         etCgi.setText(text);
         sp.edit().putString("cgi", text).putInt("mnc", c.mnc).apply();
         Toast.makeText(this, "Đã nhập " + text + " (" + CellSnap.netName(c.mnc) + "). Bấm BẮT ĐẦU ĐO.", Toast.LENGTH_LONG).show();
@@ -581,6 +643,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         SimpleDateFormat f = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US);
         StringBuilder b = new StringBuilder();
         b.append("Thời gian: ").append(f.format(new Date(p.t))).append('\n');
+        b.append("SIM ").append(sg.sim).append('\n');
         b.append(sg.isZone() ? "TRONG VÙNG ĐO (đoạn " + sg.no + ")\nTrùng: " + sg.target : "NGOÀI VÙNG ĐO").append("\n\n");
         b.append("Công nghệ: ").append(NetType.labelOf(p.tech)).append('\n');
         b.append(CellSnap.displayFromCgi(p.tech, p.cgi)).append('\n');
@@ -723,6 +786,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                         + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO. Rung nhắc theo sóng: mạnh rung dày, trung bình thưa hơn, yếu thưa nhất (mặc định 2s / 5s / 10s, chỉnh ở nút ⚙ → Chỉnh nhịp rung). Màu theo tín hiệu: XANH = mạnh, ĐỎ = trung bình, VÀNG = yếu (4G RSRP: mạnh ≥ -95, trung bình -96 đến -105, yếu < -105 dBm; 3G RSCP: ≥ -85 / -86 đến -95 / < -95; 2G: ≥ -81 / -82 đến -91 / < -91).\n\n"
                         + "4. Khi ra khỏi vùng (không trùng liên tục " + Math.max(1, sp.getInt("exitDelay", 3)) + " giây): máy rung kiểu khác, báo CGI không còn trùng khoảng 3 giây rồi tự tắt. Đường đi ngoài vùng tô xám. Quay lại vùng thì báo và đo tiếp như ban đầu.\n\n"
                         + "App ghi liên tục cho đến khi bấm DỪNG.\n\n"
+                        + "Máy 2 SIM: ô chọn SIM ở dòng trên cùng (2 SIM / SIM 1 / SIM 2). Chọn 1 SIM thì chỉ đo cell của SIM đó; chọn 2 SIM thì đo cả hai, mỗi SIM có vùng đo và đường đi riêng. Đường SIM 2 có viền xanh dương, điểm vào/ra ghi S2-V/S2-R. Vào vùng: SIM 1 rung dài 1 lần, SIM 2 rung dài 2 lần; rung nhắc SIM 2 là 2 nhịp ngắn.\n\n"
                         + "Lọc GPS: khi đứng yên giữ chấm vị trí cố định, không nhảy do nhiễu GPS (hay gặp trong nhà, gần nhà cao tầng). Tắt nếu muốn dùng vị trí GPS gốc. Không ảnh hưởng số liệu sóng.\n\n"
                         + "Có thể tắt màn hình, app vẫn đo (thông báo ở thanh trạng thái). Nên bật GPS và cho app 'Không hạn chế pin'.\n"
                         + "Bản đồ cần Internet để tải nền; không có mạng vẫn vẽ đường đi trên nền trống và xuất KML/CSV bình thường.")
@@ -866,6 +930,24 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         return "PCI";
     }
 
+    /** Một dòng trạng thái cho từng SIM. */
+    private String zoneLine(MeasureService.Zone z) {
+        StringBuilder t = new StringBuilder(MeasureService.simName(z)).append(": ");
+        if (z.in && z.cell != null) {
+            int lv = CellSnap.level(z.cell.tech, z.cell.dbm);
+            t.append("TRÙNG • ").append(lv >= 0 ? "Sóng " + CellSnap.LEVEL_NAMES[lv].toUpperCase(Locale.ROOT) + " (" + z.cell.dbm + ")" : "sóng ?")
+                    .append(" • ").append(z.netLabel);
+        } else {
+            t.append("ngoài vùng").append(z.netLabel.isEmpty() ? "" : " • " + z.netLabel);
+        }
+        return t.toString();
+    }
+
+    private String simSelName() {
+        int sel = sp.getInt("simSel", 0);
+        return sel == 0 ? "cả 2 SIM" : "SIM " + sel;
+    }
+
     private void refresh() {
         boolean run = MeasureService.Live.running;
         btnStart.setText(run ? "DỪNG" : "BẮT ĐẦU ĐO");
@@ -874,41 +956,62 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         btnClear.setEnabled(!run);
         btnClear.setAlpha(run ? 0.4f : 1f);
         spNet.setEnabled(!run);
+        spSim.setEnabled(!run);
         if (run) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         long now = System.currentTimeMillis();
         tvStatus.setTextColor(Color.WHITE);
+        MeasureService.Zone[] zs = MeasureService.Live.zones;
+        List<MeasureService.Zone> act = new ArrayList<>();
+        for (int k = 1; k <= 2; k++) if (zs[k].active) act.add(zs[k]);
+        MeasureService.Zone firstIn = null;
+        for (MeasureService.Zone z : act) if (z.in) { firstIn = z; break; }
         if (!run) {
             tvStatus.setText("CHƯA ĐO");
             tvStatus.setBackground(round(0xFF6B7280, 0));
-        } else if (MeasureService.Live.inZone) {
-            CellSnap mc = MeasureService.Live.matchedCell;
+        } else if (firstIn != null) {
+            StringBuilder t = new StringBuilder();
+            if (act.size() <= 1) {
+                CellSnap mc = firstIn.cell;
+                int lv = mc == null ? -1 : CellSnap.level(mc.tech, mc.dbm);
+                String lvTxt = lv >= 0 ? "Sóng " + CellSnap.LEVEL_NAMES[lv].toUpperCase(Locale.ROOT) + " (" + mc.dbm + " dBm)" : "Sóng: chưa đọc được";
+                t.append("ĐANG TRONG VÙNG ĐO • ").append(lvTxt).append("\n").append(MeasureService.simName(firstIn))
+                        .append(" • ").append(firstIn.netLabel).append(" • Trùng ").append(firstIn.target);
+            } else {
+                t.append("ĐANG TRONG VÙNG ĐO");
+                for (MeasureService.Zone z : act) t.append("\n").append(zoneLine(z));
+            }
+            CellSnap mc = firstIn.cell;
             int lv = mc == null ? -1 : CellSnap.level(mc.tech, mc.dbm);
-            String lvTxt = lv >= 0 ? "Sóng " + CellSnap.LEVEL_NAMES[lv].toUpperCase(Locale.ROOT) + " (" + mc.dbm + " dBm)" : "Sóng: chưa đọc được";
-            tvStatus.setText("ĐANG TRONG VÙNG ĐO • " + lvTxt + "\nĐang đo " + MeasureService.Live.netLabel + " • Trùng " + MeasureService.Live.matchedTarget);
+            tvStatus.setText(t);
             tvStatus.setBackground(round(lv >= 0 ? CellSnap.levelColor(lv) : 0xFF16A34A, 0));
             if (lv == 2) tvStatus.setTextColor(0xFF111827); // nền vàng: chữ đen cho dễ đọc
         } else if (MeasureService.Live.lastExitTime > 0 && now - MeasureService.Live.lastExitTime < 3000) {
             tvStatus.setText("RA KHỎI VÙNG ĐO\n" + MeasureService.Live.lastExit);
             tvStatus.setBackground(round(0xFF6B7280, 0)); // xám = ngoài vùng
         } else {
-            String nl = MeasureService.Live.netLabel;
-            tvStatus.setText("NGOÀI VÙNG ĐO — chưa trùng CGI" + (nl == null || nl.isEmpty() ? "" : "\nĐang đo " + nl));
+            StringBuilder t = new StringBuilder("NGOÀI VÙNG ĐO — chưa trùng CGI");
+            for (MeasureService.Zone z : act) t.append("\n").append(zoneLine(z));
+            if (act.isEmpty()) t.append("\nChưa đọc được cell của ").append(simSelName());
+            tvStatus.setText(t);
             tvStatus.setBackground(round(0xFF475569, 0));
         }
 
         StringBuilder b = new StringBuilder();
         List<CellSnap> cells = MeasureService.Live.cells;
         int nb = 0;
-        CellSnap firstReg = null;
-        for (CellSnap c : cells) if (c.registered) { firstReg = c; break; }
         StringBuilder nbs = new StringBuilder();
+        int sel = run ? MeasureService.Live.simSel : sp.getInt("simSel", 0);
         for (CellSnap c : cells) {
             if (c.registered) {
-                b.append(c == MeasureService.Live.matchedCell ? "✔ " : "• ")
-                        .append(CellSnap.netName(c.mnc)).append(" • ")
-                        .append(c == firstReg ? MeasureService.Live.netLabel : NetType.labelOf(c.tech))
+                boolean on = sel == 0 || sel == c.sim;
+                boolean hit = c.sim >= 1 && c.sim <= 2 && zs[c.sim].in && zs[c.sim].cell == c;
+                String nl = c.sim >= 1 && c.sim <= 2 && !zs[c.sim].netLabel.isEmpty() ? zs[c.sim].netLabel : NetType.labelOf(c.tech);
+                b.append(hit ? "✔ " : "• ")
+                        .append(c.sim > 0 ? "SIM " + c.sim + " • " : "")
+                        .append(CellSnap.netName(c.mnc)).append(" • ").append(nl)
+                        .append(on ? "" : "  (không đo)")
                         .append("\n  ").append(c.display());
                 b.append("\n  ");
                 if (c.pci >= 0) b.append(pciName(c.tech)).append(' ').append(c.pci).append("  ");

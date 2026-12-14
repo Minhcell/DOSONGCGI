@@ -21,6 +21,7 @@ import java.util.List;
 /** Ảnh chụp 1 cell (đang phục vụ hoặc lân cận) tại một thời điểm. */
 public class CellSnap {
     public String tech = "?";      // GSM, WCDMA, LTE, NR
+    public int sim;                // SIM 1 / SIM 2 (0 = chưa rõ, cell lân cận)
     public boolean registered;
     public int mcc = -1, mnc = -1;
     public String mncStr = "";

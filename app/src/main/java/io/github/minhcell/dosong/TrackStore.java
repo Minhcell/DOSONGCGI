@@ -31,6 +31,7 @@ public class TrackStore {
     public static class Seg {
         public int id;
         public int no;                 // số thứ tự đoạn trùng (0 = đoạn ngoài vùng)
+        public int sim = 1;            // SIM 1 / SIM 2
         public String target = "";
         public String cellIn = "";
         public long start, end;
@@ -70,47 +71,59 @@ public class TrackStore {
         } catch (Exception ignored) { }
     }
 
-    public Seg current() {
-        if (segs.isEmpty()) return null;
-        Seg s = segs.get(segs.size() - 1);
-        return s.open() ? s : null;
+    private static String simTag(int sim) { return "SIM " + sim + ": "; }
+
+    /** Đoạn đang mở của một SIM. */
+    public Seg current(int sim) {
+        for (int i = segs.size() - 1; i >= 0; i--) {
+            Seg s = segs.get(i);
+            if (s.sim == sim) return s.open() ? s : null;
+        }
+        return null;
     }
 
-    public Seg startSeg(String target, String cellIn, long t) {
-        Seg old = current();
-        if (old != null) endSeg("(chuyển đoạn)", t);
+    public Seg startSeg(String target, String cellIn, long t, int sim) {
+        Seg old = current(sim);
+        if (old != null) endSeg("(chuyển đoạn)", t, sim);
         Seg s = new Seg();
         s.id = nextId++;
+        s.sim = sim;
         s.target = target == null ? "" : target;
         s.cellIn = cellIn;
         s.start = t;
         if (s.isZone()) s.no = ++zoneNo;
         segs.add(s);
-        append("S," + s.id + "," + t + "," + clean(s.target) + "," + clean(cellIn));
-        if (s.isZone()) events.add(new Ev(t, "VÀO VÙNG: " + s.target, false));
-        // nối liền với đoạn trước để đường đi không bị đứt
+        append("S," + s.id + "," + t + "," + clean(s.target) + "," + clean(cellIn) + "," + sim);
+        if (s.isZone()) events.add(new Ev(t, simTag(sim) + "VÀO VÙNG: " + s.target, false));
+        // nối liền với đoạn trước của cùng SIM để đường đi không bị đứt
         if (old != null && !old.pts.isEmpty()) {
             Pt last = old.pts.get(old.pts.size() - 1);
-            if (t - last.t < 60000) addPt(last);
+            if (t - last.t < 60000) addPt(last, sim);
         }
         return s;
     }
 
-    public void addPt(Pt p) {
-        Seg s = current();
+    public void addPt(Pt p, int sim) {
+        Seg s = current(sim);
         if (s == null) return;
         s.pts.add(p);
         append("P," + s.id + "," + p.t + "," + p.lat + "," + p.lon + "," + p.acc + "," + p.speed + ","
                 + p.dbm + "," + p.q2 + "," + p.q3 + "," + p.pci + "," + p.arfcn + "," + clean(p.tech) + "," + clean(p.cgi) + "," + (p.match ? 1 : 0));
     }
 
-    public void endSeg(String exitCell, long t) {
-        Seg s = current();
+    public void endSeg(String exitCell, long t, int sim) {
+        Seg s = current(sim);
         if (s == null) return;
         s.end = t;
         s.exitCell = exitCell;
         append("E," + s.id + "," + t + "," + clean(exitCell));
-        if (s.isZone()) events.add(new Ev(t, "RA KHỎI VÙNG: " + s.target + " không còn trùng → " + exitCell, true));
+        if (s.isZone()) events.add(new Ev(t, simTag(sim) + "RA KHỎI VÙNG: " + s.target + " không còn trùng → " + exitCell, true));
+    }
+
+    /** Đóng mọi đoạn đang mở (khi dừng đo). */
+    public void endAll(String why, long t) {
+        endSeg(why, t, 1);
+        endSeg(why, t, 2);
     }
 
     public void clear() {
@@ -153,6 +166,7 @@ public class TrackStore {
         try (BufferedReader r = new BufferedReader(new FileReader(file))) {
             String line;
             Seg cur = null;
+            java.util.Map<Integer, Seg> byId = new java.util.HashMap<>();
             while ((line = r.readLine()) != null) {
                 String[] a = line.split(",", -1);
                 try {
@@ -162,13 +176,16 @@ public class TrackStore {
                         cur.start = Long.parseLong(a[2]);
                         cur.target = a[3];
                         cur.cellIn = a[4];
+                        if (a.length >= 6) { try { cur.sim = Integer.parseInt(a[5]); } catch (Exception ignored) { } }
+                        byId.put(cur.id, cur);
                         segs.add(cur);
                         nextId = Math.max(nextId, cur.id + 1);
                         if (cur.isZone()) {
                             cur.no = ++zoneNo;
-                            events.add(new Ev(cur.start, "VÀO VÙNG: " + cur.target, false));
+                            events.add(new Ev(cur.start, simTag(cur.sim) + "VÀO VÙNG: " + cur.target, false));
                         }
-                    } else if (a[0].equals("P") && a.length >= 14 && cur != null) {
+                    } else if (a[0].equals("P") && a.length >= 14 && byId.containsKey(Integer.parseInt(a[1]))) {
+                        Seg sg = byId.get(Integer.parseInt(a[1]));
                         Pt p = new Pt();
                         p.t = Long.parseLong(a[2]);
                         p.lat = Double.parseDouble(a[3]);
@@ -182,20 +199,23 @@ public class TrackStore {
                         p.arfcn = Integer.parseInt(a[11]);
                         p.tech = a[12];
                         p.cgi = a[13];
-                        p.match = a.length >= 15 ? "1".equals(a[14]) : cur.isZone();
-                        cur.pts.add(p);
-                    } else if (a[0].equals("E") && a.length >= 4 && cur != null) {
-                        cur.end = Long.parseLong(a[2]);
-                        cur.exitCell = a[3];
-                        if (cur.isZone()) events.add(new Ev(cur.end, "RA KHỎI VÙNG: " + cur.target + " không còn trùng → " + cur.exitCell, true));
+                        p.match = a.length >= 15 ? "1".equals(a[14]) : sg.isZone();
+                        sg.pts.add(p);
+                    } else if (a[0].equals("E") && a.length >= 4 && byId.containsKey(Integer.parseInt(a[1]))) {
+                        Seg sg = byId.get(Integer.parseInt(a[1]));
+                        sg.end = Long.parseLong(a[2]);
+                        sg.exitCell = a[3];
+                        if (sg.isZone()) events.add(new Ev(sg.end, simTag(sg.sim) + "RA KHỎI VÙNG: " + sg.target + " không còn trùng → " + sg.exitCell, true));
                     }
                 } catch (Exception ignored) { }
             }
             // đoạn cuối chưa đóng (app bị tắt) thì đóng lại
-            Seg last = current();
-            if (last != null) {
-                long t = last.pts.isEmpty() ? last.start : last.pts.get(last.pts.size() - 1).t;
-                endSeg("(app bị tắt)", t);
+            for (int k = 1; k <= 2; k++) {
+                Seg last = current(k);
+                if (last != null) {
+                    long t = last.pts.isEmpty() ? last.start : last.pts.get(last.pts.size() - 1).t;
+                    endSeg("(app bị tắt)", t, k);
+                }
             }
         } catch (Exception ignored) { }
     }
@@ -210,7 +230,7 @@ public class TrackStore {
 
     public String toCsv() {
         StringBuilder b = new StringBuilder("﻿");
-        b.append("Doan,CGI do,Thoi gian,Vi do,Kinh do,Sai so (m),Toc do (km/h),Cong nghe,CGI phuc vu,PCI/PSC,ARFCN,Song (dBm),RSRQ/EcNo,SINR\n");
+        b.append("Doan,CGI do,Thoi gian,Vi do,Kinh do,Sai so (m),Toc do (km/h),Cong nghe,CGI phuc vu,PCI/PSC,ARFCN,Song (dBm),RSRQ/EcNo,SINR,SIM\n");
         for (Seg s : segs) {
             for (Pt p : matched(s)) {
                 b.append(s.no).append(',')
@@ -222,7 +242,7 @@ public class TrackStore {
                         .append(p.tech).append(',').append(p.cgi).append(',')
                         .append(p.pci < 0 ? "" : p.pci).append(',')
                         .append(p.arfcn < 0 ? "" : p.arfcn).append(',')
-                        .append(v(p.dbm)).append(',').append(v(p.q2)).append(',').append(v(p.q3)).append('\n');
+                        .append(v(p.dbm)).append(',').append(v(p.q2)).append(',').append(v(p.q3)).append(',').append(s.sim).append('\n');
             }
         }
         b.append('\n').append("Su kien\n");
@@ -251,6 +271,7 @@ public class TrackStore {
                     .append("</color><scale>0.4</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/shaded_dot.png</href></Icon></IconStyle>")
                     .append("<LabelStyle><scale>0</scale></LabelStyle></Style>\n");
         }
+        b.append("<Style id=\"sim2\"><LineStyle><color>ffeb6325</color><width>11</width></LineStyle></Style>\n");
         b.append("<Style id=\"out\"><LineStyle><color>ffafa39c</color><width>4</width></LineStyle></Style>\n");
         b.append("<Style id=\"vao\"><IconStyle><color>ffeb6325</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/blu-circle.png</href></Icon></IconStyle></Style>\n");
         b.append("<Style id=\"ra\"><IconStyle><color>ff2626dc</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/red-circle.png</href></Icon></IconStyle></Style>\n");
@@ -260,7 +281,13 @@ public class TrackStore {
         for (Seg s : segs) {
             List<Pt> pts = matched(s);
             if (pts.size() < 2) continue;
-            String nm = "Đoạn " + s.no + " - " + esc(s.target);
+            String nm = "SIM " + s.sim + " • Đoạn " + s.no + " - " + esc(s.target);
+            if (s.sim == 2) { // SIM 2: viền xanh dương bên dưới đường màu sóng
+                StringBuilder all = new StringBuilder();
+                for (Pt p : pts) all.append(p.lon).append(',').append(p.lat).append(",0 ");
+                b.append("<Placemark><name>").append(nm).append(" (viền SIM 2)</name><styleUrl>#sim2</styleUrl><LineString><tessellate>1</tessellate><coordinates>")
+                        .append(all).append("</coordinates></LineString></Placemark>\n");
+            }
             int i = 0;
             while (i < pts.size() - 1) {
                 int lv = CellSnap.level(pts.get(i + 1).tech, pts.get(i + 1).dbm);
@@ -286,11 +313,11 @@ public class TrackStore {
             List<Pt> mp = matched(s);
             if (mp.isEmpty()) continue;
             Pt f = mp.get(0), l = mp.get(mp.size() - 1);
-            b.append("<Placemark><name>V").append(s.no).append("</name><styleUrl>#vao</styleUrl><description>Vào vùng ")
-                    .append(time(s.start)).append(" | ").append(esc(s.target)).append("</description><Point><coordinates>")
+            b.append("<Placemark><name>").append(s.sim == 2 ? "S2-V" : "V").append(s.no).append("</name><styleUrl>#vao</styleUrl><description>Vào vùng ")
+                    .append(time(s.start)).append(" | SIM ").append(s.sim).append(" | ").append(esc(s.target)).append("</description><Point><coordinates>")
                     .append(f.lon).append(',').append(f.lat).append(",0</coordinates></Point></Placemark>\n");
             if (s.end > 0) {
-                b.append("<Placemark><name>R").append(s.no).append("</name><styleUrl>#ra</styleUrl><description>Ra vùng ")
+                b.append("<Placemark><name>").append(s.sim == 2 ? "S2-R" : "R").append(s.no).append("</name><styleUrl>#ra</styleUrl><description>Ra vùng ")
                         .append(time(s.end)).append(" | Cell khi ra: ").append(esc(s.exitCell)).append("</description><Point><coordinates>")
                         .append(l.lon).append(',').append(l.lat).append(",0</coordinates></Point></Placemark>\n");
             }
@@ -303,7 +330,7 @@ public class TrackStore {
             for (Pt p : matched(s)) {
                 int lv = CellSnap.level(p.tech, p.dbm);
                 b.append("<Placemark><visibility>0</visibility><styleUrl>#l").append(lv + 1).append("</styleUrl><description>")
-                        .append(time(p.t)).append(" | ").append(p.tech).append(' ').append(esc(p.cgi))
+                        .append("SIM ").append(s.sim).append(" | ").append(time(p.t)).append(" | ").append(p.tech).append(' ').append(esc(p.cgi))
                         .append(" | ").append(v(p.dbm)).append(" dBm");
                 if (p.q2 != Integer.MIN_VALUE) b.append(" | Q ").append(p.q2);
                 if (p.q3 != Integer.MIN_VALUE) b.append(" | SINR ").append(p.q3);

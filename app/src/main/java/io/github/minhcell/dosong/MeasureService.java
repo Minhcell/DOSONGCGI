@@ -50,6 +50,26 @@ public class MeasureService extends Service {
         public static long lastExitTime;
         public static long ticks;
         public static String netLabel = "";
+        /** Trạng thái riêng từng SIM: zones[1] = SIM 1, zones[2] = SIM 2. */
+        public static final Zone[] zones = {null, new Zone(1), new Zone(2)};
+        public static int simSel;          // 0 = cả 2 SIM, 1 = SIM 1, 2 = SIM 2
+    }
+
+    public static class Zone {
+        public final int sim;
+        public boolean in, active;
+        public CellSnap cell, serving;
+        public String target = "", netLabel = "", carrier = "";
+        public int miss;
+        long lastRecT;
+        double lastLat, lastLon;
+        Zone(int sim) { this.sim = sim; }
+        void reset() { in = false; active = false; cell = null; serving = null; target = ""; netLabel = ""; miss = 0; lastRecT = 0; }
+    }
+
+    /** "SIM 1 (VinaPhone)" */
+    public static String simName(Zone z) {
+        return "SIM " + z.sim + (z.carrier == null || z.carrier.isEmpty() ? "" : " (" + z.carrier + ")");
     }
 
     public interface Listener { void onLive(); }
@@ -156,13 +176,15 @@ public class MeasureService extends Service {
             Live.inZone = false;
             Live.matchedCell = null;
             Live.lastExit = "";
+            Live.simSel = sp.getInt("simSel", 0);
+            Live.zones[1].reset();
+            Live.zones[2].reset();
             missCount = 0;
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dosong:measure");
             wl.acquire(12 * 3600 * 1000L);
             startLocation();
             NetType.start(this, tm);
-            TrackStore.get(this).startSeg("", "", System.currentTimeMillis());
             h.post(tick);
         }
         fire();
@@ -191,7 +213,9 @@ public class MeasureService extends Service {
 
     private void stopMeasure() {
         long now = System.currentTimeMillis();
-        TrackStore.get(this).endSeg("(dừng đo)", now);
+        TrackStore.get(this).endAll("(dừng đo)", now);
+        Live.zones[1].reset();
+        Live.zones[2].reset();
         Live.running = false;
         Live.inZone = false;
         Live.matchedCell = null;
@@ -212,7 +236,9 @@ public class MeasureService extends Service {
         if (wl != null && wl.isHeld()) wl.release();
         if (tone != null) tone.release();
         if (Live.running) {
-            TrackStore.get(this).endSeg("(dừng đo)", System.currentTimeMillis());
+            TrackStore.get(this).endAll("(dừng đo)", System.currentTimeMillis());
+            Live.zones[1].reset();
+            Live.zones[2].reset();
             Live.running = false;
             Live.inZone = false;
         }
@@ -244,74 +270,95 @@ public class MeasureService extends Service {
         if (!Live.running) return;
         Live.ticks++;
         List<CellSnap> snaps = CellSnap.fromList(list);
+        SimMap.assign(this, tm, snaps);
         Live.cells = snaps;
         long now = System.currentTimeMillis();
         NetType.poll(tm);
-        CellSnap serving0 = null;
-        for (CellSnap c : snaps) if (c.registered) { serving0 = c; break; }
-        Live.netLabel = NetType.label(serving0, snaps);
-
-        CellSnap hit = null;
-        CgiTarget hitT = null;
-        for (CellSnap c : snaps) {
-            if (!c.registered) continue;
-            for (CgiTarget t : targets) {
-                if (t.matches(c)) { hit = c; hitT = t; break; }
-            }
-            if (hit != null) break;
-        }
-
+        int dataSlot = SimMap.dataSlot(this);
         TrackStore store = TrackStore.get(this);
-        if (hit != null) {
-            missCount = 0;
-            if (!Live.inZone) {
-                Live.inZone = true;
-                Live.matchedTarget = hitT.label();
-                store.startSeg(Live.matchedTarget, hit.display(), now);
-                lastRecT = 0;
-                vibrate(new long[]{0, 900}, true);
-                if (beep && tone != null) tone.startTone(ToneGenerator.TONE_PROP_ACK, 300);
-                alert("ĐANG TRONG VÙNG ĐO", "Trùng " + Live.matchedTarget + " • " + Live.netLabel + " " + hit.signalText());
-                lastPulse = now;
-            } else if (vibrateContinuous && now - lastPulse >= pulseGap(hit)) {
-                vibrate(new long[]{0, 250}, false);
-                lastPulse = now;
-            }
-            Live.matchedCell = hit;
-            record(hit, now, true);
-            updateRunNotif("TRONG VÙNG • " + Live.netLabel + " • " + Live.matchedTarget + " • " + hit.signalText());
-        } else {
-            if (Live.inZone) {
-                missCount++;
-                if (missCount >= exitDelay) {
-                    Live.inZone = false;
-                    CellSnap serving = null;
-                    for (CellSnap c : snaps) if (c.registered) { serving = c; break; }
-                    String exitCell = serving == null ? "mất sóng / không đọc được cell"
-                            : Live.netLabel + " • " + serving.shortText() + " (" + serving.signalText() + ")";
-                    String tgt = Live.matchedTarget;
-                    store.endSeg(exitCell, now);
-                    store.startSeg("", "", now);
-                    Live.lastExit = tgt + " KHÔNG CÒN TRÙNG\nCell hiện tại: " + exitCell;
-                    Live.lastExitTime = now;
-                    Live.matchedCell = null;
-                    vibrate(new long[]{0, 200, 150, 200, 150, 200, 150, 600}, true);
-                    if (beep && tone != null) tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 900);
-                    alert("RA KHỎI VÙNG ĐO", tgt + " không còn trùng. Cell hiện tại: " + exitCell);
+
+        long minGap = Long.MAX_VALUE;
+        int pulseSim = 0;
+        StringBuilder notif = new StringBuilder();
+
+        for (int k = 1; k <= 2; k++) {
+            Zone z = Live.zones[k];
+            CellSnap sv = SimMap.serving(snaps, k);
+            boolean chosen = Live.simSel == 0 || Live.simSel == k;
+            z.serving = chosen ? sv : null;
+            z.active = chosen && (sv != null || z.in);
+            z.carrier = SimMap.carrierOf(this, k);
+            if (!chosen) continue;
+            z.netLabel = sv == null ? "" : NetType.label(sv, snaps, dataSlot == 0 || dataSlot == k);
+            if (sv == null && !z.in) continue;
+
+            CgiTarget hitT = null;
+            if (sv != null) for (CgiTarget t : targets) if (t.matches(sv)) { hitT = t; break; }
+
+            if (hitT != null) {
+                z.miss = 0;
+                if (!z.in) {
+                    z.in = true;
+                    z.target = hitT.label();
+                    store.startSeg(z.target, sv.display(), now, k);
+                    z.lastRecT = 0;
+                    // SIM 1: rung dài 1 lần; SIM 2: rung dài 2 lần
+                    vibrate(k == 1 ? new long[]{0, 900} : new long[]{0, 500, 200, 500}, true);
+                    if (beep && tone != null) tone.startTone(ToneGenerator.TONE_PROP_ACK, 300);
+                    alert(simName(z) + ": ĐANG TRONG VÙNG ĐO", "Trùng " + z.target + " • " + z.netLabel + " " + sv.signalText());
+                    lastPulse = now;
+                }
+                z.cell = sv;
+                record(sv, now, true, z);
+                long gap = pulseGap(sv);
+                if (gap < minGap) { minGap = gap; pulseSim = k; }
+                notif.append(simName(z)).append(": TRONG VÙNG • ").append(z.netLabel).append(" • ").append(z.target).append(" • ").append(sv.signalText()).append('\n');
+            } else {
+                if (z.in) {
+                    z.miss++;
+                    if (z.miss >= exitDelay) {
+                        String exitCell = sv == null ? "mất sóng / không đọc được cell"
+                                : z.netLabel + " • " + sv.shortText() + " (" + sv.signalText() + ")";
+                        String tgt = z.target;
+                        store.endSeg(exitCell, now, k);
+                        store.startSeg("", "", now, k);
+                        z.in = false;
+                        z.cell = null;
+                        Live.lastExit = simName(z) + ": " + tgt + " KHÔNG CÒN TRÙNG\nCell hiện tại: " + exitCell;
+                        Live.lastExitTime = now;
+                        vibrate(new long[]{0, 200, 150, 200, 150, 200, 150, 600}, true);
+                        if (beep && tone != null) tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 900);
+                        alert(simName(z) + ": RA KHỎI VÙNG ĐO", tgt + " không còn trùng. Cell hiện tại: " + exitCell);
+                    } else {
+                        record(sv, now, false, z); // đang chờ xác nhận ra vùng: vẫn ghi để không đứt quãng
+                    }
+                }
+                if (!z.in) {
+                    record(sv, now, false, z);
+                    notif.append(simName(z)).append(": ngoài vùng • ").append(z.netLabel).append(" • ")
+                            .append(sv == null ? "chưa đọc được cell" : sv.shortText() + " " + sv.signalText()).append('\n');
                 }
             }
-            if (Live.inZone) { // đang chờ xác nhận ra vùng: vẫn ghi để không đứt quãng
-                CellSnap sv = null;
-                for (CellSnap c : snaps) if (c.registered) { sv = c; break; }
-                record(sv, now, false);
-            }
-            if (!Live.inZone) {
-                CellSnap serving = null;
-                for (CellSnap c : snaps) if (c.registered) { serving = c; break; }
-                record(serving, now, false);
-                updateRunNotif("Ngoài vùng • " + Live.netLabel + " • " + (serving == null ? "chưa đọc được cell" : serving.shortText() + " " + serving.signalText()));
-            }
         }
+
+        // rung nhắc: theo SIM có sóng mạnh nhất đang trong vùng; SIM 2 rung 2 nhịp ngắn
+        if (pulseSim != 0 && vibrateContinuous && now - lastPulse >= minGap) {
+            vibrate(pulseSim == 1 ? new long[]{0, 250} : new long[]{0, 120, 120, 120}, false);
+            lastPulse = now;
+        }
+
+        // tổng hợp cho màn hình
+        Zone first = null, firstActive = null;
+        for (int k = 1; k <= 2; k++) {
+            Zone z = Live.zones[k];
+            if (z.in && first == null) first = z;
+            if (z.active && firstActive == null) firstActive = z;
+        }
+        Live.inZone = first != null;
+        Live.matchedCell = first == null ? null : first.cell;
+        Live.matchedTarget = first == null ? "" : first.target;
+        Live.netLabel = first != null ? first.netLabel : (firstActive != null ? firstActive.netLabel : "");
+        updateRunNotif(notif.length() == 0 ? "Đang đo… chưa đọc được cell của SIM đã chọn" : notif.toString().trim());
         fire();
     }
 
@@ -325,19 +372,19 @@ public class MeasureService extends Service {
         }
     }
 
-    private void record(CellSnap c, long now, boolean match) {
+    private void record(CellSnap c, long now, boolean match, Zone z) {
         Location l = Live.loc;
         if (l == null) return;
         TrackStore st = TrackStore.get(this);
-        if (st.current() == null) { // vết vừa bị xóa khi đang đo
-            st.startSeg(Live.inZone ? Live.matchedTarget : "", c == null ? "" : c.cgi(), now);
-            lastRecT = 0;
+        if (st.current(z.sim) == null) { // bắt đầu đo hoặc vết vừa bị xóa khi đang đo
+            st.startSeg(z.in ? z.target : "", c == null ? "" : c.display(), now, z.sim);
+            z.lastRecT = 0;
         }
         if (now - l.getTime() > 15000) return; // vị trí quá cũ
         float[] d = new float[1];
-        if (lastRecT > 0) {
-            Location.distanceBetween(lastRecLat, lastRecLon, l.getLatitude(), l.getLongitude(), d);
-            if (d[0] < 3 && now - lastRecT < 5000) return;
+        if (z.lastRecT > 0) {
+            Location.distanceBetween(z.lastLat, z.lastLon, l.getLatitude(), l.getLongitude(), d);
+            if (d[0] < 3 && now - z.lastRecT < 5000) return;
         }
         TrackStore.Pt p = new TrackStore.Pt();
         p.t = now;
@@ -351,10 +398,10 @@ public class MeasureService extends Service {
             p.pci = c.pci; p.arfcn = c.arfcn;
             p.tech = c.tech; p.cgi = c.cgi();
         }
-        TrackStore.get(this).addPt(p);
-        lastRecT = now;
-        lastRecLat = p.lat;
-        lastRecLon = p.lon;
+        st.addPt(p, z.sim);
+        z.lastRecT = now;
+        z.lastLat = p.lat;
+        z.lastLon = p.lon;
     }
 
     private void vibrate(long[] pattern, boolean strong) {
