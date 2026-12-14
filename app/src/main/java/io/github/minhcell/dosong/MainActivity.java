@@ -50,7 +50,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity implements MeasureService.Listener {
 
-    private static final int REQ_PERM = 1, REQ_PERM_CELL = 2, REQ_KML = 11, REQ_CSV = 12;
+    private static final int REQ_PERM = 1, REQ_PERM_CELL = 2, REQ_PERM_SIM = 3, REQ_KML = 11, REQ_CSV = 12;
 
     private SharedPreferences sp;
     private EditText etCgi;
@@ -96,6 +96,9 @@ public class MainActivity extends Activity implements MeasureService.Listener {
     private void openMain() {
         setContentView(buildUi());
         uiReady = true;
+        // mở app: ô nhà mạng khớp lại với SIM đang chọn (nếu đã có quyền, không hỏi lúc mở)
+        if (!MeasureService.Live.running && sp.getInt("simSel", 0) != 0 && SimMap.hasPhonePerm(this))
+            spNet.post(() -> syncCarrierToSim(sp.getInt("simSel", 0), false));
         shownExit = MeasureService.Live.lastExitTime;
     }
 
@@ -267,7 +270,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
             @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
                 if (sp.getInt("simSel", 0) != pos) {
                     sp.edit().putInt("simSel", pos).apply();
-                    Toast.makeText(MainActivity.this, pos == 0 ? "Đo cả 2 SIM" : "Chỉ đo SIM " + pos, Toast.LENGTH_SHORT).show();
+                    syncCarrierToSim(pos, true);
                 }
             }
             @Override public void onNothingSelected(AdapterView<?> p) { }
@@ -827,6 +830,11 @@ public class MainActivity extends Activity implements MeasureService.Listener {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         super.onRequestPermissionsResult(req, perms, res);
+        if (req == REQ_PERM_SIM) {
+            SimMap.invalidate();
+            syncCarrierToSim(sp.getInt("simSel", 0), true);
+            return;
+        }
         if (req == REQ_PERM_CELL) {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) showMyCell();
             else Toast.makeText(this, "Cần quyền Vị trí chính xác để đọc cell của máy", Toast.LENGTH_LONG).show();
@@ -928,6 +936,43 @@ public class MainActivity extends Activity implements MeasureService.Listener {
             case "WCDMA": return "PSC";
         }
         return "PCI";
+    }
+
+    /** Đặt ô nhà mạng theo mã mạng (MNC); trả về false nếu nhà mạng không có trong danh sách. */
+    private boolean setCarrier(int mnc) {
+        for (int i = 0; i < NET_MNC.length; i++) if (NET_MNC[i] == mnc) {
+            spNet.setSelection(i);
+            sp.edit().putInt("mnc", mnc).apply();
+            return true;
+        }
+        return false;
+    }
+
+    /** Chọn SIM thì ô nhà mạng tự chuyển sang nhà mạng của SIM đó. */
+    private void syncCarrierToSim(int pos, boolean toast) {
+        if (!SimMap.hasPhonePerm(this)) {
+            if (toast) requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE}, REQ_PERM_SIM);
+            return;
+        }
+        List<SimMap.Sim> sims = SimMap.sims(this);
+        String msg;
+        if (pos == 0) {
+            if (sims.size() >= 2 && sims.get(0).mnc != sims.get(1).mnc) {
+                setCarrier(-1);
+                msg = "Đo cả 2 SIM (" + sims.get(0).carrier + " + " + sims.get(1).carrier + ") • nhà mạng: Mọi nhà mạng";
+            } else if (!sims.isEmpty() && setCarrier(sims.get(0).mnc)) {
+                msg = "Đo cả 2 SIM • " + sims.get(0).carrier;
+            } else {
+                msg = "Đo cả 2 SIM";
+            }
+        } else {
+            SimMap.Sim found = null;
+            for (SimMap.Sim s : sims) if (s.slot == pos) found = s;
+            if (found == null) msg = "Không thấy SIM " + pos + " trong máy";
+            else if (setCarrier(found.mnc)) msg = "Chỉ đo SIM " + pos + " • " + found.carrier;
+            else msg = "Chỉ đo SIM " + pos + " • không rõ nhà mạng, hãy chọn tay";
+        }
+        if (toast) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
     /** Một dòng trạng thái cho từng SIM. */

@@ -36,6 +36,8 @@ public final class SimMap {
     private static List<Sim> cache;
     private static long cacheT;
 
+    public static synchronized void invalidate() { cache = null; }
+
     /** Danh sách SIM đang hoạt động (lưu tạm 5 giây cho đỡ tốn). */
     public static synchronized List<Sim> sims(Context c) {
         long now = System.currentTimeMillis();
