@@ -54,7 +54,9 @@ public final class Activation {
         }
         String head;
         try {
-            byte[] h = MessageDigest.getInstance("SHA-256").digest(("dev2|" + id).getBytes(StandardCharsets.UTF_8));
+            int gen = s.getInt("gen", 0); // tăng mỗi lần hết hạn → ra mã máy mới để xin gia hạn
+            String seed = gen > 0 ? "dev2|" + id + "|" + gen : "dev2|" + id;
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(seed.getBytes(StandardCharsets.UTF_8));
             StringBuilder o = new StringBuilder();
             for (int i = 0; i < 6; i++) o.append(String.format("%02X", h[i] & 0xFF));
             head = o.toString();
@@ -98,24 +100,108 @@ public final class Activation {
         return b.toString();
     }
 
-    /** Đã kích hoạt: kiểm tra lại chữ ký đã lưu mỗi lần mở app (không tin cờ lưu sẵn). */
+    // ---------------- kích hoạt có thời hạn ----------------
+    // Mã vĩnh viễn: 64 byte chữ ký "unlock2|MÃMÁY" (kiểu cũ, dùng chung Gọi Mã Hóa).
+    // Mã có hạn : 64 byte chữ ký "unlock3|MÃMÁY|SỐPHÚT" + 4 byte số phút. Bắt đầu tính khi nhập mã.
+
+    private static String cacheKey;
+    private static long cacheMins = -1;
+
+    /** Số phút của mã (0 = vĩnh viễn), -1 = mã sai. */
+    static long codeMinutes(String dev, String hex) {
+        String key = dev + "|" + hex;
+        if (key.equals(cacheKey)) return cacheMins;
+        long m = -1;
+        if (hex.length() == 128) {
+            if (verify(dev, hex)) m = 0;
+        } else if (hex.length() == 136) {
+            try {
+                long mins = Long.parseLong(hex.substring(128), 16);
+                if (mins > 0 && verifyMsg("unlock3|" + dev + "|" + mins, hex.substring(0, 128))) m = mins;
+            } catch (Exception ignored) { }
+        }
+        cacheKey = key;
+        cacheMins = m;
+        return m;
+    }
+
+    /** Giờ hiện tại không lùi được: lấy lớn nhất giữa đồng hồ máy và mốc đã thấy (chống chỉnh lùi giờ). */
+    private static long now(Context c) {
+        SharedPreferences s = sp(c);
+        long seen = s.getLong("maxSeen", 0);
+        long n = Math.max(System.currentTimeMillis(), seen);
+        if (n - seen > 30000) s.edit().putLong("maxSeen", n).apply();
+        return n;
+    }
+
+    /** Đã kích hoạt và còn hạn. Hết hạn thì tự khóa, đổi sang mã máy mới để gia hạn. */
     public static boolean isActivated(Context c) {
         if (!gateOn()) return true;
-        String sig = sp(c).getString("sig", null);
-        return sig != null && verify(deviceCodeRaw(c), sig);
+        SharedPreferences s = sp(c);
+        String sig = s.getString("sig", null);
+        if (sig == null) return false;
+        long mins = codeMinutes(deviceCodeRaw(c), sig);
+        if (mins < 0) return false;
+        if (mins == 0) return true;
+        long end = s.getLong("start", 0) + mins * 60000L;
+        if (now(c) < end) return true;
+        // hết hạn
+        s.edit().remove("sig").remove("start").putInt("gen", s.getInt("gen", 0) + 1).putBoolean("expired", true).commit();
+        cacheKey = null;
+        return false;
+    }
+
+    /** Thời gian còn lại (ms); -1 = vĩnh viễn hoặc không bật khóa. */
+    public static long remainingMs(Context c) {
+        if (!gateOn()) return -1;
+        SharedPreferences s = sp(c);
+        String sig = s.getString("sig", null);
+        if (sig == null) return 0;
+        long mins = codeMinutes(deviceCodeRaw(c), sig);
+        if (mins <= 0) return mins == 0 ? -1 : 0;
+        return Math.max(0, s.getLong("start", 0) + mins * 60000L - now(c));
+    }
+
+    /** Thời điểm hết hạn (ms), 0 nếu vĩnh viễn. */
+    public static long expiresAt(Context c) {
+        long r = remainingMs(c);
+        return r < 0 ? 0 : now(c) + r;
+    }
+
+    /** App vừa bị khóa vì hết hạn (để màn khóa ghi "gia hạn"). */
+    public static boolean wasExpired(Context c) { return sp(c).getBoolean("expired", false); }
+
+    public static String durationText(long ms) {
+        if (ms < 0) return "Vĩnh viễn";
+        long m = ms / 60000;
+        long d = m / 1440, h = (m % 1440) / 60, mm = m % 60;
+        StringBuilder b = new StringBuilder();
+        if (d > 0) b.append(d).append(" ngày ");
+        if (h > 0) b.append(h).append(" giờ ");
+        if (d == 0) b.append(mm).append(" phút");
+        return b.toString().trim();
     }
 
     public static boolean tryActivate(Context c, String input) {
         if (input == null) return false;
         String hex = input.toUpperCase().replaceAll("[^0-9A-F]", "");
-        if (verify(deviceCodeRaw(c), hex)) {
-            sp(c).edit().putString("sig", hex).commit();
-            return true;
-        }
-        return false;
+        long mins = codeMinutes(deviceCodeRaw(c), hex);
+        if (mins < 0) return false;
+        sp(c).edit().putString("sig", hex).putLong("start", now(c)).putBoolean("expired", false).commit();
+        return true;
+    }
+
+    /** Thời hạn (phút) của mã đang dùng: 0 = vĩnh viễn. */
+    public static long currentMinutes(Context c) {
+        String sig = sp(c).getString("sig", null);
+        return sig == null ? -1 : codeMinutes(deviceCodeRaw(c), sig);
     }
 
     static boolean verify(String dev, String sigHex) {
+        return verifyMsg("unlock2|" + dev, sigHex);
+    }
+
+    static boolean verifyMsg(String msg, String sigHex) {
         try {
             if (sigHex.length() % 2 == 1) sigHex = sigHex.substring(0, sigHex.length() - 1);
             byte[] sig = new byte[sigHex.length() / 2];
@@ -123,7 +209,7 @@ public final class Activation {
             if (sig.length != 64) return false;
             Signature v = Signature.getInstance("SHA256withECDSA");
             v.initVerify(publicKey());
-            v.update(("unlock2|" + dev).getBytes(StandardCharsets.UTF_8));
+            v.update(msg.getBytes(StandardCharsets.UTF_8));
             return v.verify(toDer(sig));
         } catch (Exception e) {
             return false;
@@ -131,9 +217,8 @@ public final class Activation {
     }
 
     private static PublicKey publicKey() throws Exception {
-        String s = PUBKEY.trim().replace('-', '+').replace('_', '/');
-        while (s.length() % 4 != 0) s += "=";
-        byte[] raw = android.util.Base64.decode(s, android.util.Base64.DEFAULT);
+        String s = PUBKEY.trim().replace('+', '-').replace('/', '_').replace("=", "");
+        byte[] raw = java.util.Base64.getUrlDecoder().decode(s);
         return keyFromRaw(raw);
     }
 

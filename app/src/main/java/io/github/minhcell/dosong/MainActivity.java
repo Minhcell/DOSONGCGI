@@ -112,7 +112,8 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         root.setPadding(px(24), px(48), px(24), px(24));
 
         TextView t = new TextView(this);
-        t.setText("🔒 Kích hoạt ứng dụng");
+        boolean expired = Activation.wasExpired(this);
+        t.setText(expired ? "⏰ Hết hạn sử dụng" : "🔒 Kích hoạt ứng dụng");
         t.setTextColor(Color.WHITE);
         t.setTextSize(22);
         t.setTypeface(Typeface.DEFAULT_BOLD);
@@ -120,7 +121,9 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         root.addView(t);
 
         TextView n = new TextView(this);
-        n.setText("Ứng dụng cần được kích hoạt trước khi dùng. Gửi mã máy bên dưới cho người quản lý để nhận mã mở khóa.");
+        n.setText(expired
+                ? "Thời hạn dùng app đã hết. Gửi MÃ MÁY MỚI bên dưới cho người quản lý để nhận mã gia hạn. Dữ liệu đo vẫn được giữ nguyên."
+                : "Ứng dụng cần được kích hoạt trước khi dùng. Gửi mã máy bên dưới cho người quản lý để nhận mã mở khóa.");
         n.setTextColor(0xFFCBD5E1);
         n.setTextSize(14);
         n.setGravity(Gravity.CENTER);
@@ -176,11 +179,14 @@ public class MainActivity extends Activity implements MeasureService.Listener {
             String val = in.getText().toString();
             if (val.trim().isEmpty()) { Toast.makeText(this, "Nhập mã mở khóa", Toast.LENGTH_SHORT).show(); return; }
             if (Activation.tryActivate(this, val)) {
-                Toast.makeText(this, "Mở khóa thành công", Toast.LENGTH_SHORT).show();
+                long mins = Activation.currentMinutes(this);
+                Toast.makeText(this, mins == 0 ? "Mở khóa thành công • Vĩnh viễn"
+                        : "Mở khóa thành công • Thời hạn " + Activation.durationText(mins * 60000L) + ", tính từ bây giờ", Toast.LENGTH_LONG).show();
                 openMain();
                 map.onResume();
                 MeasureService.listener = this;
                 refresh();
+                tvStatus.postDelayed(expiryCheck, 5000);
             } else {
                 Toast.makeText(this, "Mã mở khóa không đúng hoặc không phải của máy này", Toast.LENGTH_LONG).show();
             }
@@ -353,7 +359,11 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         r2.addView(sp1, new LinearLayout.LayoutParams(0, 1, 1));
         Button help = smallBtn(" ⚙ ");
         help.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setItems(new String[]{"Chỉnh nhịp rung", "Hướng dẫn"}, (d, w) -> { if (w == 0) showPulseSettings(); else showHelp(); })
+                .setItems(new String[]{"Chỉnh nhịp rung", "Hướng dẫn", "⏳ Thời hạn: " + timeLeftText()}, (d, w) -> {
+                    if (w == 0) showPulseSettings();
+                    else if (w == 1) showHelp();
+                    else showExpiry();
+                })
                 .show());
         r2.addView(help, new LinearLayout.LayoutParams(-2, px(32)));
         root.addView(r2);
@@ -890,19 +900,60 @@ public class MainActivity extends Activity implements MeasureService.Listener {
 
     @Override public void onLive() { if (uiReady) runOnUiThread(this::refresh); }
 
+    private String timeLeftText() {
+        long r = Activation.remainingMs(this);
+        return r < 0 ? "Vĩnh viễn" : "còn " + Activation.durationText(r);
+    }
+
+    private void showExpiry() {
+        long r = Activation.remainingMs(this);
+        String msg;
+        if (r < 0) msg = Activation.gateOn() ? "Mã mở khóa vĩnh viễn, không hết hạn." : "App không yêu cầu mã mở khóa.";
+        else msg = "Còn " + Activation.durationText(r) + "\nHết hạn lúc: "
+                + new SimpleDateFormat("HH:mm dd/MM/yyyy", Locale.US).format(new Date(Activation.expiresAt(this)))
+                + "\n\nKhi hết hạn app sẽ khóa và hiện mã máy mới để xin gia hạn.";
+        new AlertDialog.Builder(this).setTitle("Thời hạn sử dụng").setMessage(msg).setPositiveButton("Đóng", null).show();
+    }
+
+    /** Kiểm tra hạn dùng: hết hạn thì dừng đo và chuyển sang màn hình gia hạn. */
+    private final Runnable expiryCheck = new Runnable() {
+        @Override public void run() {
+            if (!uiReady) return;
+            if (!Activation.isActivated(MainActivity.this)) { lockExpired(); return; }
+            long r = Activation.remainingMs(MainActivity.this);
+            tvStatus.postDelayed(this, r >= 0 && r < 120000 ? 5000 : 30000);
+        }
+    };
+
+    private void lockExpired() {
+        if (MeasureService.Live.running) startService(new Intent(this, MeasureService.class).setAction("stop"));
+        if (uiReady) {
+            try { map.onPause(); } catch (Exception ignored) { }
+            if (MeasureService.listener == this) MeasureService.listener = null;
+        }
+        uiReady = false;
+        setContentView(buildLockUi());
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
-        if (!uiReady) return;
+        if (!uiReady) {
+            return;
+        }
+        if (!Activation.isActivated(this)) { lockExpired(); return; }
         map.onResume();
         MeasureService.listener = this;
         refresh();
+        tvStatus.removeCallbacks(expiryCheck);
+        tvStatus.postDelayed(expiryCheck, 5000);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         if (!uiReady) return;
+        tvStatus.removeCallbacks(expiryCheck);
         map.onPause();
         if (MeasureService.listener == this) MeasureService.listener = null;
         String text = etCgi.getText().toString();

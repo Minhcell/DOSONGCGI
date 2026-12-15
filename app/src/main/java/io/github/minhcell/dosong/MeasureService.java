@@ -269,6 +269,12 @@ public class MeasureService extends Service {
     private void onCells(List<CellInfo> list) {
         if (!Live.running) return;
         Live.ticks++;
+        // hết hạn dùng app (mã có thời hạn): dừng đo
+        if (Live.ticks % 20 == 0 && !Activation.isActivated(this)) {
+            alert("App hết hạn sử dụng", "Đã dừng đo. Mở app để lấy mã máy mới và xin mã gia hạn.");
+            stopMeasure();
+            return;
+        }
         List<CellSnap> snaps = CellSnap.fromList(list);
         SimMap.assign(this, tm, snaps);
         Live.cells = snaps;
