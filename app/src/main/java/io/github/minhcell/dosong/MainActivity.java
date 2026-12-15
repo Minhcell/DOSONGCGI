@@ -55,7 +55,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
     private SharedPreferences sp;
     private EditText etCgi;
     private Spinner spNet, spSim;
-    private static final String[] SIM_NAMES = {"2 SIM", "SIM 1", "SIM 2"};
+    private static final String[] SIM_NAMES = {"Cả 2 SIM", "SIM 1", "SIM 2"};
     private static final String[] NET_NAMES = {"Viettel", "MobiFone", "VinaPhone", "Vietnamobile", "Gmobile", "Mọi nhà mạng"};
     private static final int[] NET_MNC = {4, 1, 2, 5, 7, -1};
     private Button btnStart, btnClear;
@@ -256,7 +256,12 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         int savedMnc = sp.getInt("mnc", 4);
         for (int i = 0; i < NET_MNC.length; i++) if (NET_MNC[i] == savedMnc) spNet.setSelection(i);
         spNet.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { sp.edit().putInt("mnc", NET_MNC[pos]).apply(); }
+            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                int m = NET_MNC[pos];
+                if (sp.getInt("mnc", 4) == m) return; // do app tự đặt, không phải người dùng chọn
+                sp.edit().putInt("mnc", m).apply();
+                autoSimForCarrier(m);
+            }
             @Override public void onNothingSelected(AdapterView<?> p) { }
         });
         // chọn SIM đo: cả 2 / SIM 1 / SIM 2
@@ -789,7 +794,7 @@ public class MainActivity extends Activity implements MeasureService.Listener {
                         + "3. Khi cell phục vụ trùng CGI: máy rung, báo ĐANG TRONG VÙNG ĐO. Rung nhắc theo sóng: mạnh rung dày, trung bình thưa hơn, yếu thưa nhất (mặc định 2s / 5s / 10s, chỉnh ở nút ⚙ → Chỉnh nhịp rung). Màu theo tín hiệu: XANH = mạnh, ĐỎ = trung bình, VÀNG = yếu (4G RSRP: mạnh ≥ -95, trung bình -96 đến -105, yếu < -105 dBm; 3G RSCP: ≥ -85 / -86 đến -95 / < -95; 2G: ≥ -81 / -82 đến -91 / < -91).\n\n"
                         + "4. Khi ra khỏi vùng (không trùng liên tục " + Math.max(1, sp.getInt("exitDelay", 3)) + " giây): máy rung kiểu khác, báo CGI không còn trùng khoảng 3 giây rồi tự tắt. Đường đi ngoài vùng tô xám. Quay lại vùng thì báo và đo tiếp như ban đầu.\n\n"
                         + "App ghi liên tục cho đến khi bấm DỪNG.\n\n"
-                        + "Máy 2 SIM: ô chọn SIM ở dòng trên cùng (2 SIM / SIM 1 / SIM 2). Chọn 1 SIM thì chỉ đo cell của SIM đó; chọn 2 SIM thì đo cả hai, mỗi SIM có vùng đo và đường đi riêng. Đường SIM 2 có viền xanh dương, điểm vào/ra ghi S2-V/S2-R. Vào vùng: SIM 1 rung dài 1 lần, SIM 2 rung dài 2 lần; rung nhắc SIM 2 là 2 nhịp ngắn.\n\n"
+                        + "Máy 2 SIM: ô chọn SIM ở dòng trên cùng (Cả 2 SIM / SIM 1 / SIM 2), đổi khi chưa đo. Chọn SIM 1 hoặc SIM 2 thì chỉ đo cell của SIM đó; chọn nhà mạng chỉ có ở 1 SIM thì app tự chuyển sang SIM đó; chọn Cả 2 SIM thì đo cả hai, mỗi SIM có vùng đo và đường đi riêng. Đường SIM 2 có viền xanh dương, điểm vào/ra ghi S2-V/S2-R. Vào vùng: SIM 1 rung dài 1 lần, SIM 2 rung dài 2 lần; rung nhắc SIM 2 là 2 nhịp ngắn.\n\n"
                         + "Lọc GPS: khi đứng yên giữ chấm vị trí cố định, không nhảy do nhiễu GPS (hay gặp trong nhà, gần nhà cao tầng). Tắt nếu muốn dùng vị trí GPS gốc. Không ảnh hưởng số liệu sóng.\n\n"
                         + "Có thể tắt màn hình, app vẫn đo (thông báo ở thanh trạng thái). Nên bật GPS và cho app 'Không hạn chế pin'.\n"
                         + "Bản đồ cần Internet để tải nền; không có mạng vẫn vẽ đường đi trên nền trống và xuất KML/CSV bình thường.")
@@ -941,11 +946,27 @@ public class MainActivity extends Activity implements MeasureService.Listener {
     /** Đặt ô nhà mạng theo mã mạng (MNC); trả về false nếu nhà mạng không có trong danh sách. */
     private boolean setCarrier(int mnc) {
         for (int i = 0; i < NET_MNC.length; i++) if (NET_MNC[i] == mnc) {
-            spNet.setSelection(i);
             sp.edit().putInt("mnc", mnc).apply();
+            spNet.setSelection(i);
             return true;
         }
         return false;
+    }
+
+    /** Người dùng chọn nhà mạng: nếu chỉ 1 SIM trong máy thuộc mạng đó thì tự chuyển sang đo riêng SIM đó. */
+    private void autoSimForCarrier(int mnc) {
+        if (MeasureService.Live.running || mnc < 0 || !SimMap.hasPhonePerm(this)) return;
+        List<SimMap.Sim> sims = SimMap.sims(this);
+        SimMap.Sim only = null;
+        int n = 0;
+        for (SimMap.Sim s : sims) if (s.mnc == mnc) { only = s; n++; }
+        if (n == 1 && sp.getInt("simSel", 0) != only.slot) {
+            sp.edit().putInt("simSel", only.slot).apply();
+            spSim.setSelection(only.slot);
+            Toast.makeText(this, "Chỉ đo SIM " + only.slot + " • " + only.carrier, Toast.LENGTH_SHORT).show();
+        } else if (n == 0 && !sims.isEmpty()) {
+            Toast.makeText(this, "Không có SIM " + CellSnap.netName(mnc) + " trong máy", Toast.LENGTH_SHORT).show();
+        }
     }
 
     /** Chọn SIM thì ô nhà mạng tự chuyển sang nhà mạng của SIM đó. */
@@ -1051,12 +1072,12 @@ public class MainActivity extends Activity implements MeasureService.Listener {
         for (CellSnap c : cells) {
             if (c.registered) {
                 boolean on = sel == 0 || sel == c.sim;
+                if (!on) continue; // đang đo riêng 1 SIM: ẩn SIM kia
                 boolean hit = c.sim >= 1 && c.sim <= 2 && zs[c.sim].in && zs[c.sim].cell == c;
                 String nl = c.sim >= 1 && c.sim <= 2 && !zs[c.sim].netLabel.isEmpty() ? zs[c.sim].netLabel : NetType.labelOf(c.tech);
                 b.append(hit ? "✔ " : "• ")
                         .append(c.sim > 0 ? "SIM " + c.sim + " • " : "")
                         .append(CellSnap.netName(c.mnc)).append(" • ").append(nl)
-                        .append(on ? "" : "  (không đo)")
                         .append("\n  ").append(c.display());
                 b.append("\n  ");
                 if (c.pci >= 0) b.append(pciName(c.tech)).append(' ').append(c.pci).append("  ");
